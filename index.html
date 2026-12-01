@@ -1507,6 +1507,7 @@ const initScheduledMsgs = [
 // HELPERS
 // ═══════════════════════════════════════════════════════
 // מזהה ייחודי גם כשכמה מכשירים יוצרים רשומות באותו זמן (לא רק "הגדול ביותר + 1" — זה גרם לדריסה בין מכשירים)
+const keepId=(rec,fs)=>rec&&rec.id!=null&&!(fs||[]).some(x=>String(x&&x.id)===String(rec.id))?rec.id:nextId(fs);
 const nextId  = arr => { let mx=0; (arr||[]).forEach(x=>{ const n=Number(x&&x.id); if(isFinite(n)&&n>mx) mx=n; }); const stamp=(Math.floor(Date.now()/1000)-1700000000)*100+Math.floor(Math.random()*100); return Math.max(mx+1,stamp); };
 const todayStr= () => new Date().toISOString().split("T")[0];
 const fmtDate = d => { if(!d) return ""; const [y,m,day]=d.split("-"); return `${day}/${m}/${y}`; };
@@ -1967,8 +1968,9 @@ async function docPdfBlob(doc){
   // מסמך שיצא בלי חתימה לא נחשב 'המקור' — כך שאחרי חתימה יישמר מקור חתום (ולא 'העתק')
   const copy=unsignedOfficial?false:(doc.originalAt&&!doc.signedPath&&sign?false:docOrigCopy(doc,false));
   const b=await htmlPdfBlob(docHtml({...doc,copy,signed:!!sign}),{scale:3});
-  if(!sign){ if(docNeedsSig(doc)&&sigKey()) docPdfBlob.unsigned=doc.id; return b; }
-  try{ const sb2=await sigSignBlob(b,sign,doc); if(!copy) sigKeepOriginal(sb2,doc); return sb2; }catch(e){ alert("החתימה הדיגיטלית נכשלה ("+(e.message||e)+") — המסמך יוצא בלי חתימה."); return htmlPdfBlob(docHtml({...doc,copy,signed:false}),{scale:3}); }
+  if(!sign){ if(docNeedsSig(doc)&&sigKey()){ docPdfBlob.unsigned=doc.id; throw new Error("בלי סיסמת החתימה הדיגיטלית המסמך לא יוצא — כל מסמך רשמי יוצא רק חתום"); } return b; }
+  let sb2; try{ sb2=await sigSignBlob(b,sign,doc); }catch(e){ throw new Error("החתימה הדיגיטלית נכשלה ("+(e.message||e)+") — המסמך לא יצא. נסה שוב"); }
+  if(!copy) await sigKeepOriginal(sb2,doc); return sb2;
 }
 function sendLogAndDocWA(log,doc,phone){ if(window.__h360Send) return window.__h360Send({log,doc,phone}); return sendLogAndDocWA0(log,doc,phone); }
 async function sendLogAndDocWA0(log,doc,phone){
@@ -2197,6 +2199,7 @@ function SendModal({log:logIn,doc,phone,customers=[],saved,onClose}){
     <div style={{fontSize:14,marginBottom:12}}>שליחה ל<b>{name||"הלקוח"}</b>
       {ready&&ready.unsigned&&<div style={{background:"#fef2f2",border:"1.5px solid #fca5a5",borderRadius:10,padding:"8px 10px",margin:"6px 0",fontSize:13,color:"#991b1b",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}><span style={{flex:1,fontWeight:700}}>⚠️ המסמך הרשמי לא נחתם בחתימה הדיגיטלית</span><button type="button" onClick={async()=>{ const pem=await sigEnsureUnlocked("כדי שהמסמך יישלח חתום — הקלד את סיסמת החתימה. מומלץ לסמן ✓ \"לזכור במכשיר הזה\" בטלפון שלך."); if(pem) setSignTry(n=>n+1); }} style={{border:"none",background:"#dc2626",color:"#fff",borderRadius:20,padding:"6px 12px",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>🔏 חתום עכשיו</button></div>}
       <div style={{fontSize:12,marginTop:4,color:ready?"#15803d":err?"#b91c1c":"#64748b"}}>{ready?(err?"⚠️ ה-PDF לא נוצר — יישלח סיכום בטקסט":"✓ הקישור ל-PDF מוכן"):err?"⚠️ "+err:"⏳ מכין את ה-PDF והקישור…"}</div>
+      {err&&doc&&docNeedsSig(doc)&&!ready&&<button type="button" onClick={()=>setSignTry(x=>x+1)} style={{marginTop:6,padding:"10px 14px",borderRadius:10,border:"none",background:"#1a5c3a",color:"#fff",fontWeight:800,fontSize:15,cursor:"pointer",fontFamily:"inherit"}}>🔏 חתום ונסה שוב</button>}
     </div>
     {linkedLog&&<label style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px",padding:"10px 11px",borderRadius:10,background:withLog?"#dcfce7":"#f8fafc",border:"1px solid "+(withLog?"#4ade80":"#e2e8f0"),cursor:"pointer",fontSize:14,fontWeight:700,color:"#14532d"}}>
       <input type="checkbox" checked={withLog} onChange={e=>setWithLog(e.target.checked)} style={{width:18,height:18}}/>
@@ -4529,7 +4532,7 @@ function ExecLogTab({currentUser,workers,appointments,setAppointments,execLogs,s
     setExtracted({clientName:custDocName(c),contactName:c.contactName||"",placeName:c.placeName||(c.contactName?c.name:""),clientKind:c.contactName?"biz":"private",taxId:c.taxId||"",customerId:c.id,phone:c.phone||"",address:[c.street&&(c.street+(c.buildingNum?" "+c.buildingNum:"")),c.city].filter(Boolean).join(", ")||c.address||"",unit:unitLine({floor:c.floor,aptNum:c.aptNum,entrance:c.entrance})||"",structureType:c.propertyType||"",date:todayStr(),...(c.__maintId!=null?{maintenanceId:c.__maintId}:{})});
     setFormKey(k=>k+1); setMode("new"); },[]);
   const [autoInv,setAutoInv]=useState(false);
-  const saveDocTab=rec=>{ const saved={...rec,id:nextId(finance||[])}; setFinance&&setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]); if(rec.execLogId) setExecLogs(ls=>ls.map(x=>String(x.id)===String(rec.execLogId)?{...x,invoiceNum:rec.invoiceNum}:x)); return saved; };
+  const saveDocTab=rec=>{ const saved={...rec,id:keepId(rec,finance||[])}; setFinance&&setFinance(fs=>[...fs,{...rec,id:saved.id}]); if(rec.execLogId) setExecLogs(ls=>ls.map(x=>String(x.id)===String(rec.execLogId)?{...x,invoiceNum:rec.invoiceNum}:x)); return saved; };
   const handlePreview=(data,opt={})=>{ if(opt.draft){ handleSave({...data,draft:true}); finish(); setTimeout(()=>showToast("📝 נשמר כטיוטה — אפשר להשלים מרשימת יומני הביצוע"),100); return; } const log=handleSave(data);setPreviewData(data);setExtracted(data);setAutoInv(!!opt.invoice);setMode("preview");if(opt.send) sendExecLogWA(log,data.phone);};
 
   if(viewLog) return(
@@ -6427,7 +6430,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
     return newLog;
   };
   const saveInvoiceFromLog=inv=>{
-    const id=nextId(finance);
+    const id=keepId(inv,finance);
     const saved={...inv,id};
     setFinance(fs=>[...fs,saved]);
     return saved;
@@ -6647,7 +6650,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
         onSave={t=>{setAppointments(as=>as.map(a=>a.id===t.id?t:a));setEditTask(null);backIfReq();}}
         onDelete={t=>{softDelete(setAppointments,t.id);setEditTask(null);backIfReq();}}/>
     </Modal>}
-    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":_lg?docPrefillFromLog(_lg,customers).type:"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{...(_lg?(({custName,contactName,taxId,address,phone,email,fromLog})=>({custName,contactName,taxId,address,phone,email,fromLog}))(docPrefillFromLog(_lg,customers).prefill):{}),custId:invAppt.customerId,custName:(_lg&&_lg.clientName)||custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,aiR:_ai?invAppt._aiR:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(_lg?docPrefillFromLog(_lg,customers).prefill.lines[0].desc:(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:"")),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>{ const _hid=invAppt&&invAppt._hid; setInvAppt(null);backIfReq(); aiBackTo(_hid); }} onSave={rec=>{ if(invAppt&&invAppt._hid){ const _id=nextId(finance); setFinance(fs=>[...fs,{...rec,id:fs.some(x=>x.id===_id)?nextId(fs):_id}]); aiHistUpd(invAppt._hid,{docId:_id}); return; } setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);}}/>; })()}
+    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":_lg?docPrefillFromLog(_lg,customers).type:"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{...(_lg?(({custName,contactName,taxId,address,phone,email,fromLog})=>({custName,contactName,taxId,address,phone,email,fromLog}))(docPrefillFromLog(_lg,customers).prefill):{}),custId:invAppt.customerId,custName:(_lg&&_lg.clientName)||custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,aiR:_ai?invAppt._aiR:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(_lg?docPrefillFromLog(_lg,customers).prefill.lines[0].desc:(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:"")),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>{ const _hid=invAppt&&invAppt._hid; setInvAppt(null);backIfReq(); aiBackTo(_hid); }} onSave={rec=>{ if(invAppt&&invAppt._hid){ const _id=keepId(rec,finance); setFinance(fs=>[...fs,{...rec,id:fs.some(x=>String(x.id)===String(_id))?nextId(fs):_id}]); aiHistUpd(invAppt._hid,{docId:_id}); return; } setFinance(fs=>[...fs,{...rec,id:keepId(rec,fs)}]);}}/>; })()}
     {repeatFrom&&<Modal title={"🔁 ביקור חוזר — "+(repeatFrom.orig.customerName||"")} onClose={()=>setRepeatFrom(null)} width={860}>
       <div className="h360-hint" style={{fontSize:13,color:"#166534",marginBottom:12,background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:8,padding:"8px 12px"}}>🔁 כל הפרטים מולאו מהביקור הקודם (הזמנה, יומן ביצוע וכרטיס הלקוח). בחר <b>תאריך ושעה</b> — ואפשר לשנות כל דבר אחר.</div>
       <OrderForm workers={workers} customers={customers} showGuidance={false}
@@ -9361,8 +9364,8 @@ function Customers({customers,setCustomers,appointments,setAppointments,workers,
       prefill={{customerId:schedFor.id,address:schedFor.address,pestType:schedFor.pestType||"תיקן אמריקאי",price:schedFor.lastPrice||""}}
       onClose={()=>setSchedFor(null)}
       onSave={a=>{setAppointments(as=>[...as,{...a,id:nextId(as)}]);setSchedFor(null);}}/>}
-    {invLog&&(()=>{ const {type,prefill}=docPrefillFromLog(invLog,customers); return <DocModal type={type} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={prefill} onClose={()=>setInvLog(null)} onSave={rec=>{setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);setInvLog(null);}}/>; })()}
-    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":_lg?docPrefillFromLog(_lg,customers).type:"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{...(_lg?(({custName,contactName,taxId,address,phone,email,fromLog})=>({custName,contactName,taxId,address,phone,email,fromLog}))(docPrefillFromLog(_lg,customers).prefill):{}),custId:invAppt.customerId,custName:(_lg&&_lg.clientName)||custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(_lg?docPrefillFromLog(_lg,customers).prefill.lines[0].desc:(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:"")),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>setInvAppt(null)} onSave={rec=>{setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);setSel(null);}}/>; })()}
+    {invLog&&(()=>{ const {type,prefill}=docPrefillFromLog(invLog,customers); return <DocModal type={type} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={prefill} onClose={()=>setInvLog(null)} onSave={rec=>{setFinance(fs=>[...fs,{...rec,id:keepId(rec,fs)}]);setInvLog(null);}}/>; })()}
+    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":_lg?docPrefillFromLog(_lg,customers).type:"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{...(_lg?(({custName,contactName,taxId,address,phone,email,fromLog})=>({custName,contactName,taxId,address,phone,email,fromLog}))(docPrefillFromLog(_lg,customers).prefill):{}),custId:invAppt.customerId,custName:(_lg&&_lg.clientName)||custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(_lg?docPrefillFromLog(_lg,customers).prefill.lines[0].desc:(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:"")),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>setInvAppt(null)} onSave={rec=>{setFinance(fs=>[...fs,{...rec,id:keepId(rec,fs)}]);setSel(null);}}/>; })()}
   </div>;
 }
 
@@ -9873,7 +9876,7 @@ function sigAskPassword(msg){ return new Promise(res=>{
     <div style="display:flex;gap:6px"><input data-p type="password" autocomplete="current-password" style="flex:1;min-width:0;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px"/><button data-e type="button" title="הצג/הסתר" style="${btn}background:#f1f5f9">👁</button></div>
     <div data-err style="color:#b91c1c;font-size:13px;min-height:18px;margin-top:4px"></div>
     <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0 12px;color:#334155"><input data-r type="checkbox" checked/>לזכור במכשיר הזה (רק בטלפון / מחשב אישי שלך)</label>
-    <div style="display:flex;gap:8px"><button data-ok type="button" style="${btn}background:#1a5c3a;color:#fff;flex:1">✅ חתום</button><button data-skip type="button" style="${btn}background:#f1f5f9;color:#64748b;font-weight:400;font-size:12px">בלי חתימה (לא מומלץ)</button></div></div>`;
+    <div style="display:flex;gap:8px"><button data-ok type="button" style="${btn}background:#1a5c3a;color:#fff;flex:1">✅ חתום</button><button data-skip type="button" style="${btn}background:#f1f5f9;color:#64748b">ביטול</button></div></div>`;
   const q=s=>o.querySelector(s); q('[data-m]').textContent=msg||"המסמך הרשמי ייחתם בחתימה הדיגיטלית של העסק. הקלד את סיסמת החתימה.";
   const done=v=>{ o.remove(); res(v); };
   q('[data-e]').onclick=()=>{ const p=q('[data-p]'); p.type=p.type==="password"?"text":"password"; };
@@ -10171,12 +10174,15 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
     if(cust&&setCustomers&&(cx.taxId!==(cust.taxId||"")||(!cust.email&&cx.email))) setCustomers(cs=>cs.map(x=>x.id===cust.id?{...x,taxId:cx.taxId,email:x.email||cx.email}:x));
     if(official&&T.accounting){
       if(!navigator.onLine) return alert("אין רשת. מסמך רשמי מקבל מספר מהשרת כדי שהמספור יהיה רציף ולא יוכפל — נסה שוב כשיש רשת.");
+      if(!sigKey()){ try{ await SIGKEY_STORE.load(); }catch(e){} }
+      if(!sigKey()) return alert("🔏 אין חתימה דיגיטלית מוגדרת — מסמך רשמי יוצא רק חתום.\nהגדר אותה ב־⚙️ הגדרות → חתימה דיגיטלית, ואז הפק.");
+      if(!(await sigEnsureUnlocked("כל מסמך רשמי יוצא חתום. הקלד את סיסמת החתימה הדיגיטלית (פעם אחת במכשיר הזה)."))) return alert("המסמך לא הופק — בלי סיסמת החתימה אי אפשר להפיק מסמך רשמי.");
       if(!confirm("להפיק "+type+" רשמית ללקוח "+cx.name+" על סך "+money(receiptOnly?paidSum:tot.total)+"?\nאחרי ההפקה אי אפשר לשנות או למחוק את המסמך — רק לבטל בחשבונית זיכוי.")) return;
       setSaving(true);
-      try{ const seq=await nextOfficialSeq(type); const rec={...build(),docSeq:seq,invoiceNum:T.short+"-"+String(seq).padStart(4,"0"),draft:false,official:true,issuedAt:new Date().toISOString()}; onSave&&onSave(rec); setSaving(false); return rec; }
+      try{ const seq=await nextOfficialSeq(type); const rec={...build(),id:nextId(finance),docSeq:seq,invoiceNum:T.short+"-"+String(seq).padStart(4,"0"),draft:false,official:true,issuedAt:new Date().toISOString()}; onSave&&onSave(rec); setSaving(false); return rec; }
       catch(e){ setSaving(false); alert("ההפקה נכשלה ("+(e.message||e)+"). המסמך לא הופק — אפשר לנסות שוב."); return; }
     }
-    const rec=build(); onSave&&onSave(rec); return rec;
+    const rec={...build(),id:nextId(finance)}; onSave&&onSave(rec); return rec;
   };
   const lbl={fontSize:13,color:CLR.muted,display:"block",marginBottom:4,fontWeight:500};
   const inp={width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:14,boxSizing:"border-box",background:"#f9fafb",fontFamily:"inherit"};
@@ -10362,7 +10368,7 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
     <ProofHint items={[...lines.map((l,i)=>({k:"line"+i,label:"שורה "+(i+1),t:String(l.desc||""),set:v=>setLine(i,"desc",v)})),{k:"notes",label:"הערות",t:notes,set:setNotes},{k:"footer",label:"טקסט תחתון",t:footer,set:setFooter}]}/>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",position:"sticky",bottom:-20,background:"#fff",padding:"10px 0",borderTop:"1px solid #eef2f7"}}>
       <Btn onClick={async()=>{const r=await save(); if(r) setSendRec(r);}} disabled={saving} style={{flex:"1 1 100%"}}>{saving?"⏳ מפיק…":official&&T.accounting?"📤 הפק ושלח ללקוח":"📤 שמור ושלח ללקוח"}</Btn>
-      <Btn v="secondary" onClick={async()=>{const r=await save(); if(r){ /* מסמך רשמי — נחתם ונשמר כמקור חתום כבר בהפקה */ if(docNeedsSig(r)&&sigKey()){ try{ await docPdfBlob(r); }catch(e){} } onClose(); }}} disabled={saving} style={{flex:1}}>{official&&T.accounting?"✅ הפק בלי לשלוח":official?"✅ שמור בלי לשלוח":"✅ שמור טיוטה"}</Btn>
+      <Btn v="secondary" onClick={async()=>{const r=await save(); if(r){ /* מסמך רשמי — נחתם ונשמר כמקור חתום כבר בהפקה */ if(docNeedsSig(r)&&sigKey()){ try{ await docPdfBlob(r); showToast&&showToast("🔏 הופק ונחתם"); }catch(e){ alert((e.message||e)+"\nהמסמך נשמר במספר "+(r.docSeq||"")+" — אפשר לחתום אותו מ־🧾 חשבוניות ← 🔏 חתום עכשיו."); } } onClose(); }}} disabled={saving} style={{flex:1}}>{official&&T.accounting?"✅ הפק בלי לשלוח":official?"✅ שמור בלי לשלוח":"✅ שמור טיוטה"}</Btn>
       <Btn v="secondary" onClick={()=>{ if(!cx.name.trim()) return alert("בחר לקוח"); printDoc({...build(),preview:official&&T.accounting,official:false}); }}>👁 תצוגה מקדימה</Btn>
       <Btn v="ghost" onClick={onClose}>ביטול</Btn>
     </div>
@@ -10657,7 +10663,7 @@ function Invoices({finance,setFinance,customers,setCustomers,appointments,execLo
   const saveDoc=rec=>{
     const idBox={v:null};
     setFinance(fs=>{
-      idBox.v=nextId(fs); let out=[...fs,{...rec,id:idBox.v}];
+      idBox.v=keepId(rec,fs); let out=[...fs,{...rec,id:idBox.v}];
       // קבלה / חשבונית מס/קבלה שנוצרה ממסמך פתוח — סוגרת אותו
       if(rec.refDocId&&!rec.refund&&DOC_TYPES[rec.docType]?.receipt) out=out.map(x=>String(x.id)===String(rec.refDocId)?{...x,status:"שולם",paidByDocId:rec.invoiceNum}:x);
       if(rec.refund&&rec.refDocId) out=out.map(x=>String(x.id)===String(rec.refDocId)?{...x,refundedBy:rec.invoiceNum}:x);
@@ -14560,6 +14566,35 @@ function periodPresets(){
     ["year","השנה (עד היום)",[y+"-01-01",isoOf(now)]],
   ];
 }
+function acctAudit(finance,docs,from,to,offMode){
+  const errors=[],warns=[],ok=[]; const seqOf=f=>parseInt(f.docSeq||f.invoiceNum)||0;
+  const need=docs.filter(docNeedsSig); const unsigned=need.filter(f=>!f.signedPath);
+  if(unsigned.length) errors.push({k:"sig",t:unsigned.length+" מסמכים רשמיים בלי חתימה דיגיטלית: "+unsigned.map(f=>docTypeOf(f)+" "+(f.docSeq||f.invoiceNum)).join(", ")});
+  else if(need.length) ok.push("כל "+need.length+" המסמכים הרשמיים חתומים בחתימה דיגיטלית");
+  const all=(finance||[]).filter(isDocRec).filter(f=>f.official&&!f.draftOnly);
+  let numOk=true;
+  [...new Set(docs.filter(f=>f.official).map(docTypeOf))].forEach(t=>{
+    const allT=all.filter(f=>docTypeOf(f)===t); const seqs=allT.map(seqOf).filter(n=>n>0);
+    const cnt={}; seqs.forEach(n=>cnt[n]=(cnt[n]||0)+1); const dup=Object.keys(cnt).filter(n=>cnt[n]>1);
+    if(dup.length){ numOk=false; errors.push({k:"dup",t:t+": אותו מספר מופיע פעמיים — "+dup.join(", ")}); }
+    const inP=docs.filter(f=>f.official&&docTypeOf(f)===t).map(seqOf).filter(n=>n>0); if(!inP.length) return;
+    const lo=Math.min(...inP), hi=Math.max(...inP), have=new Set(seqs); const miss=[]; for(let n=lo;n<=hi&&miss.length<30;n++) if(!have.has(n)) miss.push(n);
+    if(miss.length){ numOk=false; errors.push({k:"gap",t:t+": חסרים מספרים ברצף — "+miss.join(", ")}); }
+    const bySeq=allT.filter(f=>seqOf(f)>=lo&&seqOf(f)<=hi).sort((a,b)=>seqOf(a)-seqOf(b)); const back=bySeq.filter((f,i)=>i>0&&String(f.date||"")<String(bySeq[i-1].date||""));
+    if(back.length){ numOk=false; errors.push({k:"order",t:t+": תאריך מוקדם יותר ממסמך קודם — "+back.map(seqOf).join(", ")}); }
+    const cancelled=allT.filter(f=>f.status==="בוטל"&&seqOf(f)>=lo&&seqOf(f)<=hi); if(cancelled.length) warns.push(t+": "+cancelled.map(seqOf).join(", ")+" מסומנים 'בוטל' — רואת החשבון צריכה לדעת (מסמך רשמי מבטלים רק בחשבונית זיכוי)");
+  });
+  if(numOk&&docs.some(f=>f.official)) ok.push("מספור רציף, בלי כפילויות ובלי חורים");
+  const noName=docs.filter(f=>!String(f.customer||(f.cust&&f.cust.name)||"").trim()); if(noName.length) errors.push({k:"name",t:"מסמכים בלי שם לקוח: "+noName.map(seqOf).join(", ")});
+  const zero=docs.filter(f=>DOC_TYPES[docTypeOf(f)]?.invoice&&!docNums(f).total); if(zero.length) errors.push({k:"zero",t:"חשבוניות בסכום 0: "+zero.map(seqOf).join(", ")});
+  const payBad=docs.filter(f=>docTypeOf(f)==="חשבונית מס/קבלה"&&f.payments&&f.payments.length&&Math.abs(f.payments.reduce((t,p)=>t+(parseFloat(p.amount)||0),0)-docNums(f).total)>1);
+  if(payBad.length) warns.push("חשבונית מס/קבלה שסכום התשלום שונה מהסכום שלה: "+payBad.map(seqOf).join(", "));
+  const alloc=docs.filter(f=>f.needsAllocation&&!f.allocationNum); if(alloc.length) errors.push({k:"alloc",t:"חשבוניות בלי מספר הקצאה: "+alloc.map(seqOf).join(", ")});
+  const future=docs.filter(f=>String(f.date||"")>todayStr()); if(future.length) errors.push({k:"future",t:"מסמכים בתאריך עתידי: "+future.map(seqOf).join(", ")});
+  if(offMode){ const drafts=(finance||[]).filter(isDocRec).filter(f=>(f.date||"")>=from&&(f.date||"")<=to&&!f.official&&f.status!=="בוטל"&&!f.draftOnly); if(drafts.length) warns.push(drafts.length+" טיוטות / מסמכים לא רשמיים בתקופה — לא נכללים בדוח"); }
+  const openInv=docs.filter(f=>docTypeOf(f)==="חשבונית מס"&&f.status==="פתוח"); if(openInv.length) warns.push(openInv.length+" חשבוניות מס עדיין לא שולמו (לידיעה בלבד)");
+  return {errors,warns,ok,unsigned,needSigN:need.length,signedN:need.length-unsigned.length};
+}
 function AccountantReport({finance,onClose}){
   const presets=periodPresets();
   const [preset,setPreset]=useState("prevBi");
@@ -14575,10 +14610,18 @@ function AccountantReport({finance,onClose}){
   const pays={}; docs.filter(f=>DOC_TYPES[docTypeOf(f)]?.receipt).forEach(f=>{ const ps=(f.payments&&f.payments.length)?f.payments:[{method:f.payMethod||"לא צוין",amount:docNums(f).total}]; ps.forEach(p=>{ pays[p.method||"לא צוין"]=(pays[p.method||"לא צוין"]||0)+(parseFloat(p.amount)||0); }); });
   const missingAlloc=docs.filter(f=>f.needsAllocation&&!f.allocationNum);
   const label=fmtDate(from)+" – "+fmtDate(to);
+  const [signing,setSigning]=useState("");
+  // 🔎 ביקורת לפני שליחה לרואה החשבון
+  const audit=React.useMemo(()=>acctAudit(finance,docs,from,to,offMode),[finance,from,to,offMode,docs.length]);
+  const unsignedDocs=audit.unsigned;
+  const signAll=async()=>{ const pem=await sigEnsureUnlocked("חתימה על "+unsignedDocs.length+" מסמכים — הקלד את סיסמת החתימה (פעם אחת לכולם)"); if(!pem) return;
+    let ok=0,bad=[]; for(let i=0;i<unsignedDocs.length;i++){ const f=unsignedDocs[i]; setSigning("חותם "+(i+1)+" מתוך "+unsignedDocs.length+"…"); try{ await docPdfBlob({...f,originalAt:null}); ok++; }catch(e){ bad.push(f.docSeq||f.invoiceNum); } }
+    setSigning(""); alert(bad.length?"✅ נחתמו "+ok+". לא הצליח: "+bad.join(", ")+" — נסה שוב":"✅ כל "+ok+" המסמכים נחתמו ונשמרו כמקור חתום"); };
+  const guard=()=>{ if(!audit.errors.length) return true; return confirm("🔎 נמצאו "+audit.errors.length+" בעיות בדוח:\n"+audit.errors.map(x=>"• "+x.t).join("\n")+"\n\nלהוציא את הדוח בכל זאת?"); };
   const fileBase="דוח לרואה חשבון "+from+" עד "+to;
   const csv=()=>{
-    const head=["תאריך","סוג מסמך","מספר","לקוח","ח.פ / ת.ז לקוח","לפני מע״מ","מע״מ","סה״כ","אמצעי תשלום","מספר הקצאה","סטטוס","הופק ע״י"];
-    const rows=docs.map(f=>{const n=docNums(f); return [fmtDate(f.date),docTypeOf(f),f.invoiceNum||"",f.customer||"",(f.cust||{}).taxId||"",n.before.toFixed(2),n.vat.toFixed(2),n.total.toFixed(2),((f.payments||[]).map(p=>p.method).filter(Boolean).join(" + "))||f.payMethod||"",f.allocationNum||"",f.status||"",f.createdBy||f.workerName||""];});
+    const head=["תאריך","סוג מסמך","מספר","לקוח","ח.פ / ת.ז לקוח","לפני מע״מ","מע״מ","סה״כ","אמצעי תשלום","מספר הקצאה","סטטוס","הופק ע״י","חתום דיגיטלית"];
+    const rows=docs.map(f=>{const n=docNums(f); return [fmtDate(f.date),docTypeOf(f),f.invoiceNum||"",f.customer||"",(f.cust||{}).taxId||"",n.before.toFixed(2),n.vat.toFixed(2),n.total.toFixed(2),((f.payments||[]).map(p=>p.method).filter(Boolean).join(" + "))||f.payMethod||"",f.allocationNum||"",f.status||"",f.createdBy||f.workerName||"",docNeedsSig(f)?(f.signedPath?"כן":"לא"):"לא נדרש"];});
     rows.push([]); rows.push(["סיכום חשבוניות","","","","",S.before.toFixed(2),S.vat.toFixed(2),S.total.toFixed(2)]);
     Object.entries(pays).forEach(([m,v])=>rows.push(["תקבולים — "+m,"","","","","","",v.toFixed(2)]));
     const esc=v=>{ const s=String(v==null?"":v); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
@@ -14589,6 +14632,7 @@ function AccountantReport({finance,onClose}){
     ${Object.entries(byType).map(([t,o])=>`<tr><td>${t}</td><td>${o.n}</td><td>${money(o.before)}</td><td>${money(o.vat)}</td><td>${money(o.total)}</td></tr>`).join("")}
     <tr style="font-weight:bold;background:#ecfdf5"><td>סה״כ חשבוניות (אחרי זיכויים)</td><td>${inv.length}</td><td>${money(S.before)}</td><td>${money(S.vat)}</td><td>${money(S.total)}</td></tr></table>
     <h3>תקבולים לפי אמצעי תשלום</h3><table border="1" cellpadding="6" style="border-collapse:collapse;width:100%">${Object.entries(pays).map(([m,v])=>`<tr><td>${m}</td><td>${money(v)}</td></tr>`).join("")||"<tr><td>אין</td></tr>"}</table>
+    <p>${audit.signedN} מתוך ${audit.needSigN} המסמכים הרשמיים חתומים בחתימה דיגיטלית${audit.errors.length?"":" · נבדק: מספור רציף, אין כפילויות"}.</p>
     ${missingAlloc.length?`<p style="color:#b91c1c">⚠️ ${missingAlloc.length} חשבוניות בלי מספר הקצאה: ${missingAlloc.map(f=>f.invoiceNum).join(", ")}</p>`:""}
     <p style="color:#64748b;font-size:12px">הופק ב-${new Date().toLocaleString("he-IL")} ממערכת ${COMPANY.name}</p></div>`;
   const makeZip=async()=>{
@@ -14597,13 +14641,14 @@ function AccountantReport({finance,onClose}){
     zip.file("סיכום.html","<!doctype html><meta charset='utf-8'>"+summaryHtml());
     const dir=zip.folder("מסמכים");
     for(let i=0;i<docs.length;i++){ const f=docs[i]; setBusy("מכין PDF "+(i+1)+" מתוך "+docs.length+"…");
-      try{ const b=await docPdfBlob(docForPdf(f)); dir.file((f.date||"")+" "+String(docTypeOf(f)).replace(/[\\/:*?"<>|]/g,"-")+" "+String(f.invoiceNum||f.id).replace(/[\\/:*?"<>|]/g,"-")+" - "+String(f.customer||"").replace(/[\\/:*?"<>|]/g,"").slice(0,30)+".pdf",b); }
+      try{ let b=null; if(f.signedPath&&sb){ try{ const r=await sb.storage.from('contracts').download(f.signedPath); if(!r.error&&r.data) b=r.data; }catch(e){} } if(!b) b=await docPdfBlob(docForPdf(f)); dir.file((f.date||"")+" "+String(docTypeOf(f)).replace(/[\\/:*?"<>|]/g,"-")+" "+String(f.invoiceNum||f.id).replace(/[\\/:*?"<>|]/g,"-")+" - "+String(f.customer||"").replace(/[\\/:*?"<>|]/g,"").slice(0,30)+".pdf",b); }
       catch(e){ dir.file("שגיאה "+(f.invoiceNum||f.id)+".txt","לא הצלחתי ליצור PDF: "+(e.message||e)); } }
     setBusy("מכווץ…");
     return zip.generateAsync({type:"blob"});
   };
   const run=async mode=>{
     if(!docs.length) return alert("אין מסמכים בתקופה הזו");
+    if(!guard()) return;
     try{
       if(mode==="csv"){ saveBlobAs(new Blob([csv()],{type:"text/csv;charset=utf-8"}),fileBase+".csv"); return; }
       setBusy("מתחיל…"); const blob=await makeZip(); const name=fileBase+".zip";
@@ -14627,7 +14672,13 @@ function AccountantReport({finance,onClose}){
       {Object.entries(byType).map(([t,o])=><div key={t} style={{display:"flex",justifyContent:"space-between"}}><span>{t} ({o.n})</span><b>{money(o.total)}</b></div>)}
       <div style={{borderTop:"1px solid #e2e8f0",marginTop:6,paddingTop:6}}>חשבוניות: לפני מע״מ <b>{money(S.before)}</b> · מע״מ <b>{money(S.vat)}</b> · סה״כ <b>{money(S.total)}</b></div>
       {Object.keys(pays).length>0&&<div style={{fontSize:12,color:"#475569",marginTop:4}}>תקבולים: {Object.entries(pays).map(([m,v])=>m+" "+money(v)).join(" · ")}</div>}
-      {missingAlloc.length>0&&<div style={{color:"#b91c1c",fontSize:13,marginTop:6}}>⚠️ {missingAlloc.length} חשבוניות בלי מספר הקצאה — כדאי להשלים לפני ששולחים</div>}
+    </div>
+    <div style={{background:audit.errors.length?"#fef2f2":"#f0fdf4",border:"1.5px solid "+(audit.errors.length?"#fca5a5":"#86efac"),borderRadius:12,padding:12,marginBottom:12,fontSize:14}}>
+      <div style={{fontWeight:800,marginBottom:6,color:audit.errors.length?"#991b1b":"#166534"}}>🔎 בדיקה לפני שליחה {audit.errors.length?"— נמצאו "+audit.errors.length+" בעיות":docs.length?"— הכל תקין ✅":"— אין מסמכים בתקופה הזו"}</div>
+      {audit.ok.map((t,i)=><div key={"o"+i} style={{color:"#166534"}}>✓ {t}</div>)}
+      {audit.errors.map((x,i)=><div key={"e"+i} style={{color:"#991b1b",marginTop:3}}>✗ {x.t}</div>)}
+      {audit.warns.map((t,i)=><div key={"w"+i} style={{color:"#b45309",marginTop:3}}>⚠️ {t}</div>)}
+      {unsignedDocs.length>0&&(signing?<div style={{marginTop:8,fontWeight:700,color:"#1a5c3a"}}>⏳ {signing}</div>:<button type="button" onClick={signAll} style={{marginTop:8,width:"100%",padding:"12px",borderRadius:10,border:"none",background:"#1a5c3a",color:"#fff",fontWeight:800,fontSize:15,cursor:"pointer",fontFamily:"inherit"}}>🔏 חתום עכשיו את כל {unsignedDocs.length} המסמכים</button>)}
     </div>
     {busy?<div style={{textAlign:"center",padding:14,fontWeight:700,color:CLR.primary}}>⏳ {busy}</div>:
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
@@ -15049,7 +15100,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "277";
+const APP_BUILD = "278";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
