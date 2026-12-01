@@ -6985,10 +6985,12 @@ PREP_DEFAULT["תיקן אמריקאי"].after=[...PREP_DEFAULT["תיקן אמר�
 PREP_DEFAULT["פרעושים"].aliases=["פרעוש"];
 ["דבורים","דבורים וצרעות"].forEach(k=>{ PREP_DEFAULT[k]={...PREP_DEFAULT["צרעות"],aliases:k==="דבורים"?["דבורה"]:[]}; });
 
+// תיקון: בגרסאות 267–269 נטענו בטעות שורות "חלקי הנחיות" לתוך הגדרות אחרות בענן (מצב רשמי, חתימה, הכנות, ארכיון) — מסננים אותן
+const cstClean=a=>Array.isArray(a)?a.filter(x=>!(x&&typeof x==="object"&&typeof x.g==="string"&&typeof x.text==="string"&&(x.v2||/^(g_|p_|d\d+_|v2_)/.test(String(x.id||""))))):a;
 function makeCompanyStore(prefix,lsKey,defaults,evt){
-  const get=()=>{ try{ const o=JSON.parse(localStorage.getItem(lsKey)||"null"); if(Array.isArray(o)&&o.length) return o; }catch(e){} return defaults(); };
+  const get=()=>{ try{ const o=cstClean(JSON.parse(localStorage.getItem(lsKey)||"null")); if(Array.isArray(o)&&o.length) return o; }catch(e){} return defaults(); };
   const load=async()=>{ if(!sb) return get(); try{ const {data}=await sb.storage.from('contracts').list('company',{limit:100,sortBy:{column:'name',order:'desc'}}); const re=new RegExp("^"+prefix+"-\\d+\\.json$"); const f=(data||[]).filter(x=>re.test(x.name)).sort((a,b)=>b.name.localeCompare(a.name))[0]; if(!f) return get();
-    const r=await sb.storage.from('contracts').download('company/'+f.name); if(r.error) return get(); const v=blkMig(JSON.parse(await r.data.text())); if(Array.isArray(v)&&v.length){ localStorage.setItem(lsKey,JSON.stringify(v)); return v; } }catch(e){} return get(); };
+    const r=await sb.storage.from('contracts').download('company/'+f.name); if(r.error) return get(); const v=cstClean(JSON.parse(await r.data.text())); if(Array.isArray(v)&&v.length){ localStorage.setItem(lsKey,JSON.stringify(v)); return v; } }catch(e){} return get(); };
   const save=async list=>{ localStorage.setItem(lsKey,JSON.stringify(list)); try{ window.dispatchEvent(new Event(evt)); }catch(e){} if(!sb) return; const n="company/"+prefix+"-"+String(Date.now()).padStart(15,"0")+".json"; const r=await sb.storage.from('contracts').upload(n,new Blob([JSON.stringify(list)],{type:"application/json"}),{contentType:"application/json",upsert:false}); if(r&&r.error) throw r.error; };
   const use=()=>{ const [l,setL]=useState(()=>get()); React.useEffect(()=>{ let on=true; load().then(v=>on&&setL(v)); const h=()=>setL(get()); window.addEventListener(evt,h); return ()=>{on=false;window.removeEventListener(evt,h);}; },[]); return l; };
   return {get,load,save,use};
@@ -14927,7 +14929,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "269";
+const APP_BUILD = "270";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
