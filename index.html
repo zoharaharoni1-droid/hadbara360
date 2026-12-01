@@ -3974,6 +3974,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
         const pt=(p.place&&p.place.type)||""; const cur=p.clientKind||(p.contactName?"biz":"private"); const flip=x.kind!==cur&&(x.kind==="biz"?(!pt||pt==="דירה"||pt==="בית פרטי"):pt==="עסק");
         const np=flip?{...(p.place||{}),type:x.kind==="biz"?"עסק":"דירה"}:p.place;
         return {...p,place:np,structureType:flip?np.type:p.structureType,clientKind:x.kind,phone:x.phone,clientName:docs,contactName:isB?x.name:"",placeName:isB?(x.place||""):"",docDraft:isB?(x.doc||""):"",taxId:x.taxId||""}; })}/>; })()}
+    {(f.place||{}).type==="בניין משותף"&&<BillToBar f={f} setF={setF}/>}
     {f.placePhone||f.showPlacePhone?<Inp label="☎️ טלפון נוסף של המקום (לא חובה)" value={f.placePhone||""} onChange={v=>set("placePhone",v)} placeholder="למשל טלפון המשרד / הגן"/>
       :<button type="button" onClick={()=>set("showPlacePhone",true)} style={{border:"none",background:"none",color:CLR.primary,fontSize:13,cursor:"pointer",padding:"0 0 10px",fontFamily:"inherit"}}>+ טלפון נוסף של המקום</button>}
     {(()=>{ const sp=(()=>{ const parts=String(f.address||"").split(",").map(x=>x.trim()).filter(Boolean); return f.addrCity!=null?{city:f.addrCity,street:f.addrStreet||""}:{city:parts.length>1?parts[parts.length-1]:"",street:parts.length>1?parts.slice(0,-1).join(", "):(parts[0]||"")}; })();
@@ -7838,6 +7839,24 @@ function WAPasteBox({onApply,cityNames}){
 // ═══ 👤/🏢 זהות הלקוח — אותו בלוק בהזמנת עבודה, בלקוח חדש וביומן ביצוע ═══
 // פרטי: שם + טלפון. עסקי: איש קשר + טלפון + שם המקום, ובהרחבה — שם אחר על המסמכים + ח.פ
 const custDocName=c=>c?(c.bizName||c.name||""):"";
+// 🏢 בניין משותף — על שם מי יוצא המסמך: ועד בית (אוטומטי לפי הכתובת) / חברת ניהול / אישי
+const bldStreet=f=>{ const st=f.addrStreet!=null?f.addrStreet:String(f.address||"").split(",").slice(0,-1).join(",")||String(f.address||""); return String(st||"").trim(); };
+const billPerson=f=>String((f.billPerson!=null?f.billPerson:(f.contactName||(!/ועד|ניהול|בע"מ|בע״מ/.test(f.clientName||"")?f.clientName:"")))||"").trim();
+const billApply=(x,kind,co)=>{ const person=billPerson(x); const st=bldStreet(x);
+  if(kind==="vaad"){ const d="ועד הבית "+st; return {...x,billTo:"vaad",billPerson:person,clientKind:"biz",contactName:person,placeName:"",docDraft:d,clientName:d}; }
+  if(kind==="mgmt"){ const c=String(co!=null?co:(x.billCo||"")).trim(); const d=c||"חברת ניהול"; return {...x,billTo:"mgmt",billCo:c,billPerson:person,clientKind:"biz",contactName:person,placeName:st?"בניין "+st:"",docDraft:d,clientName:d}; }
+  return {...x,billTo:"private",billPerson:person,clientKind:"private",contactName:"",placeName:"",docDraft:"",clientName:person||x.clientName}; };
+function BillToBar({f,setF}){
+  const cur=f.billTo||(/ועד/.test(f.clientName||"")?"vaad":"");
+  // בפעם הראשונה שמסמנים בניין משותף — ועד בית אוטומטית (אם המסמך עוד לא על שם ועד / חברה)
+  React.useEffect(()=>{ if(!f.billTo&&!/ועד|ניהול|בע"מ|בע״מ/.test(f.clientName||"")&&bldStreet(f)) setF(x=>x.billTo?x:billApply(x,"vaad")); },[]);
+  const chip=(k,l)=><button key={k} type="button" onClick={()=>setF(x=>billApply(x,k))} style={{flex:"1 1 0",padding:"9px 6px",borderRadius:10,border:"1.5px solid "+(cur===k?"#0f766e":"#e2e8f0"),background:cur===k?"#ccfbf1":"#fff",color:cur===k?"#134e4a":"#334155",fontWeight:cur===k?800:600,fontSize:13.5,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>;
+  return <div style={{background:"#f0fdfa",border:"1px solid #99f6e4",borderRadius:12,padding:"10px 12px",margin:"4px 0 12px"}}>
+    <div style={{fontSize:13,fontWeight:800,color:"#134e4a",marginBottom:6}}>🏢 על שם מי יוצא המסמך?</div>
+    <div style={{display:"flex",gap:6}}>{chip("vaad","🏢 ועד בית")}{chip("mgmt","🏛️ חברת ניהול")}{chip("private","👤 אישי")}</div>
+    {cur==="mgmt"&&<div style={{marginTop:8}}><Inp label="שם חברת הניהול" value={f.billCo||""} onChange={v=>setF(x=>billApply(x,"mgmt",v))} placeholder="למשל: אחוזות ניהול בע״מ"/></div>}
+    {cur&&<div style={{fontSize:12.5,color:"#475569",marginTop:6}}>על המסמך: <b>{f.clientName||"—"}</b>{f.contactName&&cur!=="private"?" · איש קשר: "+f.contactName:""}<span className="h360-hint"> — אפשר לתקן את השם בשדה "🧾 שם על המסמכים" למעלה (למשל "ועד הבית אלכסנדר ינאי 11 ו־13")</span></div>}
+  </div>; }
 function ClientIdentity({v,onChange,sharedHint="",customers=null,onPick=null,linked=false}){
   const biz=v.kind==="biz";
   const [docOpen,setDocOpen]=useState(()=>!!(v.doc&&v.doc!==v.place)||!!v.taxId);
@@ -14965,7 +14984,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "271";
+const APP_BUILD = "272";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
