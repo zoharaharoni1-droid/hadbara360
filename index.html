@@ -2197,11 +2197,14 @@ function docPrefillFromLog(log,customers){
   if(mt&&mt.billingName){ const r=docPrefillFromLog({...log,maintenanceId:null},customers); r.prefill.custName=mt.billingName; r.prefill.taxId=mt.billingTaxId||r.prefill.taxId; return r; }
   const t=(log.place&&log.place.type)||log.structureType||"";
   const what={"דירה":"הדברת דירה","בית פרטי":"הדברת בית פרטי","בניין משותף":"הדברת בניין משותף","משרד":"הדברת משרד","עסק":"הדברת עסק","מחסן":"הדברת מחסן","מסעדה":"הדברת מסעדה","גן ילדים":"הדברת גן ילדים"}[t]||(t?"הדברת "+t:"שירותי הדברה");
-  const desc=log.exterminate===false&&(log.services||[]).length?serviceLabel(log):what;
+  const pests=[...(log.pest||[]),...String(log.customPest||"").split(",").map(x=>x.trim()).filter(Boolean)];
+  const desc=log.exterminate===false&&(log.services||[]).length?serviceLabel(log):what+(pests.length?" — "+pests.join(", "):"");
   const price=String(log.agreedPrice||log.paymentAmount||"");
   const paid=log.paymentDone===true||log.paymentStatus==="paid";
   const type=paid?"חשבונית מס/קבלה":log.paymentStatus==="office"?"חשבונית מס":"חשבון עסקה";
-  return {type,prefill:{custId:c?c.id:null,custName:(c&&custDocName(c))||log.clientName||"",contactName:(c&&c.contactName)||log.contactName||"",taxId:(c&&c.taxId)||"",apptId:log.apptId||"",execLogId:log.id,execDocNum:log.docNum||"",date:log.date&&log.date<=todayStr()?log.date:todayStr(),
+  // הפרטים שנרשמו ביומן גוברים על כרטיס הלקוח (למשל "ועד הבית …" בבניין משותף)
+  const addr=[log.address||(c&&c.address)||"",log.unit&&!/בניין משותף/.test(t)?log.unit:""].filter(Boolean).join(" · ");
+  return {type,prefill:{fromLog:true,custId:c?c.id:null,custName:log.clientName||(c&&custDocName(c))||"",contactName:log.clientName?(log.contactName||""):((c&&c.contactName)||""),taxId:log.taxId||(c&&c.taxId)||"",address:addr,phone:log.phone||(c&&c.phone)||"",email:(c&&c.email)||"",apptId:log.apptId||"",execLogId:log.id,execDocNum:log.docNum||"",date:log.date&&log.date<=todayStr()?log.date:todayStr(),
     inclVat:true,lines:[{desc,qty:"1",unit:"יח׳",price}],
     payments:paid?[{method:LOG_PAY_TO_DOC[log.paymentMethod]||"אחר",amount:String(log.paymentAmount||price),date:log.date||todayStr(),details:LOG_PAY_TO_DOC[log.paymentMethod]?{}:{note:log.paymentMethod||""}}]:[]}};
 }
@@ -3974,6 +3977,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
         const pt=(p.place&&p.place.type)||""; const cur=p.clientKind||(p.contactName?"biz":"private"); const flip=x.kind!==cur&&(x.kind==="biz"?(!pt||pt==="דירה"||pt==="בית פרטי"):pt==="עסק");
         const np=flip?{...(p.place||{}),type:x.kind==="biz"?"עסק":"דירה"}:p.place;
         return {...p,place:np,structureType:flip?np.type:p.structureType,clientKind:x.kind,phone:x.phone,clientName:docs,contactName:isB?x.name:"",placeName:isB?(x.place||""):"",docDraft:isB?(x.doc||""):"",taxId:x.taxId||""}; })}/>; })()}
+    <SameAddrCust f={f} customers={customers} onPick={c=>{ pickCust(c); showToast("✓ חובר ללקוח הקיים — הפרטים מולאו"); }}/>
     {(f.place||{}).type==="בניין משותף"&&<BillToBar f={f} setF={setF}/>}
     {f.placePhone||f.showPlacePhone?<Inp label="☎️ טלפון נוסף של המקום (לא חובה)" value={f.placePhone||""} onChange={v=>set("placePhone",v)} placeholder="למשל טלפון המשרד / הגן"/>
       :<button type="button" onClick={()=>set("showPlacePhone",true)} style={{border:"none",background:"none",color:CLR.primary,fontSize:13,cursor:"pointer",padding:"0 0 10px",fontFamily:"inherit"}}>+ טלפון נוסף של המקום</button>}
@@ -6607,7 +6611,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
         onSave={t=>{setAppointments(as=>as.map(a=>a.id===t.id?t:a));setEditTask(null);backIfReq();}}
         onDelete={t=>{softDelete(setAppointments,t.id);setEditTask(null);backIfReq();}}/>
     </Modal>}
-    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{custId:invAppt.customerId,custName:custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,aiR:_ai?invAppt._aiR:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:""),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>{ const _hid=invAppt&&invAppt._hid; setInvAppt(null);backIfReq(); aiBackTo(_hid); }} onSave={rec=>{ if(invAppt&&invAppt._hid){ const _id=nextId(finance); setFinance(fs=>[...fs,{...rec,id:fs.some(x=>x.id===_id)?nextId(fs):_id}]); aiHistUpd(invAppt._hid,{docId:_id}); return; } setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);}}/>; })()}
+    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{...(_lg?(({custName,contactName,taxId,address,phone,email,fromLog})=>({custName,contactName,taxId,address,phone,email,fromLog}))(docPrefillFromLog(_lg,customers).prefill):{}),custId:invAppt.customerId,custName:(_lg&&_lg.clientName)||custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,aiR:_ai?invAppt._aiR:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(_lg?docPrefillFromLog(_lg,customers).prefill.lines[0].desc:(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:"")),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>{ const _hid=invAppt&&invAppt._hid; setInvAppt(null);backIfReq(); aiBackTo(_hid); }} onSave={rec=>{ if(invAppt&&invAppt._hid){ const _id=nextId(finance); setFinance(fs=>[...fs,{...rec,id:fs.some(x=>x.id===_id)?nextId(fs):_id}]); aiHistUpd(invAppt._hid,{docId:_id}); return; } setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);}}/>; })()}
     {repeatFrom&&<Modal title={"🔁 ביקור חוזר — "+(repeatFrom.orig.customerName||"")} onClose={()=>setRepeatFrom(null)} width={860}>
       <div className="h360-hint" style={{fontSize:13,color:"#166534",marginBottom:12,background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:8,padding:"8px 12px"}}>🔁 כל הפרטים מולאו מהביקור הקודם (הזמנה, יומן ביצוע וכרטיס הלקוח). בחר <b>תאריך ושעה</b> — ואפשר לשנות כל דבר אחר.</div>
       <OrderForm workers={workers} customers={customers} showGuidance={false}
@@ -7839,6 +7843,16 @@ function WAPasteBox({onApply,cityNames}){
 // ═══ 👤/🏢 זהות הלקוח — אותו בלוק בהזמנת עבודה, בלקוח חדש וביומן ביצוע ═══
 // פרטי: שם + טלפון. עסקי: איש קשר + טלפון + שם המקום, ובהרחבה — שם אחר על המסמכים + ח.פ
 const custDocName=c=>c?(c.bizName||c.name||""):"";
+// 🔁 לקוח חוזר: אותה כתובת (רחוב + מספר) או אותו טלפון — גם כשהיומן כבר מקושר לכרטיס אחר
+const addrKey=a=>{ const first=String(a||"").split(",")[0]; const m=first.match(/^(.*?)\s+(\d+)/); return m?elNorm(m[1]).replace(/^רחוב\s+/,"")+"#"+m[2]:""; };
+function SameAddrCust({f,customers,onPick}){ const [closed,setClosed]=useState(false);
+  const ak=addrKey(f.address), ph=custNormPh(f.phone);
+  const L=React.useMemo(()=>(customers||[]).filter(c=>c&&!c.deleted&&String(c.id)!==String(f.customerId)&&((ak&&addrKey(c.address)===ak)||(ph.length>=9&&custNormPh(c.phone)===ph))).slice(0,4),[ak,ph,f.customerId,customers]);
+  if(closed||!L.length) return null;
+  return <div style={{border:"1.5px solid #fbbf24",background:"#fffbeb",borderRadius:10,padding:"8px 10px",margin:"0 0 12px"}}>
+    <div style={{display:"flex",alignItems:"center",fontSize:13,fontWeight:800,color:"#92400e",marginBottom:4}}><span style={{flex:1}}>🔁 לקוח חוזר? כבר יש {L.length>1?"כרטיסים":"כרטיס"} עם {ak&&L.some(c=>addrKey(c.address)===ak)?"אותה כתובת":"אותו טלפון"}</span><button type="button" onClick={()=>setClosed(true)} style={{border:"none",background:"none",color:"#64748b",cursor:"pointer",fontSize:14}}>✕</button></div>
+    {L.map(c=><button key={c.id} type="button" onClick={()=>onPick(c)} style={{display:"block",width:"100%",textAlign:"right",fontFamily:"inherit",cursor:"pointer",background:"#fff",border:"1px solid #fde68a",borderRadius:8,padding:"6px 10px",marginBottom:4,fontSize:13,color:"#0f172a"}}><b>{c.name}</b>{c.contactName?" · "+c.contactName:""}<span style={{color:"#64748b"}}> · {c.address||""}{c.phone?" · "+c.phone:""}</span> <span style={{color:"#0369a1",fontWeight:700}}>← חבר אליו</span></button>)}
+  </div>; }
 // 🏢 בניין משותף — על שם מי יוצא המסמך: ועד בית (אוטומטי לפי הכתובת) / חברת ניהול / אישי
 const bldStreet=f=>{ const st=f.addrStreet!=null?f.addrStreet:String(f.address||"").split(",").slice(0,-1).join(",")||String(f.address||""); return String(st||"").trim(); };
 const billPerson=f=>String((f.billPerson!=null?f.billPerson:(f.contactName||(!/ועד|ניהול|בע"מ|בע״מ/.test(f.clientName||"")?f.clientName:"")))||"").trim();
@@ -9308,7 +9322,7 @@ function Customers({customers,setCustomers,appointments,setAppointments,workers,
       onClose={()=>setSchedFor(null)}
       onSave={a=>{setAppointments(as=>[...as,{...a,id:nextId(as)}]);setSchedFor(null);}}/>}
     {invLog&&(()=>{ const {type,prefill}=docPrefillFromLog(invLog,customers); return <DocModal type={type} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={prefill} onClose={()=>setInvLog(null)} onSave={rec=>{setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);setInvLog(null);}}/>; })()}
-    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{custId:invAppt.customerId,custName:custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:""),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>setInvAppt(null)} onSave={rec=>{setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);setSel(null);}}/>; })()}
+    {invAppt&&(()=>{ const _lg=invAppt.id==null||invAppt._ai?null:(execLogs||[]).find(l=>l.apptId===invAppt.id&&!l.deleted); const _ai=!!invAppt._hid; const _paid=_ai?!!invAppt._aiPaid:(_lg&&_lg.paymentDone); const _pm=_ai?invAppt._aiPayMethod:(_lg&&_lg.paymentMethod); const _amt=_ai?(invAppt.price||""):((_lg&&parseFloat(_lg.paymentAmount))||invAppt.price||""); return <DocModal type={_ai&&invAppt._aiDocType?invAppt._aiDocType:(_paid?"חשבונית מס/קבלה":"חשבונית מס")} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} prefill={{...(_lg?(({custName,contactName,taxId,address,phone,email,fromLog})=>({custName,contactName,taxId,address,phone,email,fromLog}))(docPrefillFromLog(_lg,customers).prefill):{}),custId:invAppt.customerId,custName:(_lg&&_lg.clientName)||custDocName((customers||[]).find(c=>String(c.id)===String(invAppt.customerId)))||invAppt.customerName,apptId:invAppt._ai?null:invAppt.id,execLogId:_lg?_lg.id:null,execDocNum:_lg?_lg.docNum:"",inclVat:_ai?invAppt._aiInclVat!==false:true,lines:[{desc:(_ai&&invAppt._aiDesc)||(_lg?docPrefillFromLog(_lg,customers).prefill.lines[0].desc:(invAppt.pestType?"הדברת "+invAppt.pestType:"שירותי הדברה")+(invAppt.address?" – "+invAppt.address:"")),qty:"1",unit:"יח׳",price:String(_amt)}],payments:_paid&&_pm&&LOG_PAY_TO_DOC[_pm]?[{method:LOG_PAY_TO_DOC[_pm],amount:String(_amt),date:todayStr(),details:{}}]:[]}} onClose={()=>setInvAppt(null)} onSave={rec=>{setFinance(fs=>[...fs,{...rec,id:nextId(fs)}]);setSel(null);}}/>; })()}
   </div>;
 }
 
@@ -10047,7 +10061,10 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
   const [itemPick,setItemPick]=useState(null); // אינדקס שורה שפתוח בה בורר פריטים
   const official=!!docSet().official; const [saving,setSaving]=useState(false); const [sendRec,setSendRec]=useState(null); const [einvLocal,setEinvLocal]=useState(""); const [extRef,setExtRef]=useState("");
   const refDoc=P.refDocId!=null?(finance||[]).find(f=>String(f.id)===String(P.refDocId)):null;
-  React.useEffect(()=>{ if(cust){ setCustQ(cust.name||""); setCx(x=>({...x,name:cust.name||"",taxId:P.taxId||cust.taxId||"",address:cust.address||"",phone:cust.phone||"",email:cust.email||"",contactName:cust.contactName||""})); } },[custId]);
+  const firstCx=React.useRef(true);
+  React.useEffect(()=>{ const first=firstCx.current; firstCx.current=false;
+    if(first&&P.fromLog){ const c=cust||{}; setCustQ(P.custName||c.name||""); setCx(x=>({...x,name:P.custName||c.name||"",taxId:P.taxId||c.taxId||"",address:P.address||c.address||"",phone:P.phone||c.phone||"",email:P.email||c.email||"",contactName:P.contactName!=null?P.contactName:(c.contactName||"")})); return; }
+    if(cust){ setCustQ(cust.name||""); setCx(x=>({...x,name:cust.name||"",taxId:P.taxId||cust.taxId||"",address:cust.address||"",phone:cust.phone||"",email:cust.email||"",contactName:cust.contactName||""})); } },[custId]);
   const tot=docTotals(lines,inclVat,showDisc?discount:null,roundTotal);
   const receiptOnly=type==="קבלה";
   const payTarget=receiptOnly?null:tot.total;
@@ -14984,7 +15001,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "272";
+const APP_BUILD = "273";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
