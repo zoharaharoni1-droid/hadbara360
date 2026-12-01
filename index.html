@@ -775,6 +775,7 @@ const normReentry = r => { r=r||{}; const mx=(...v)=>{const n=v.map(parseFloat).
 const hrsLabel = h => { const n=parseFloat(h); if(!h&&h!==0) return ""; if(isNaN(n)) return String(h); if(n===0) return "אין צורך לצאת"; if(n===0.5) return "חצי שעה"; if(n===1) return "שעה"; if(n===2) return "שעתיים"; return n+" שעות"; };
 // ⏱️ ריסוס בלי זמן שנאמר: מבוגרים שעה · תינוקות 3 שעות · בעלי חיים 4 שעות (רק קבוצה שלא מולאה; אפשר לשנות)
 const SPRAY_RE_DEF={adults:"1",babies:"3",animals:"4"};
+const reRaise=(r,mats,list)=>{ const {min}=chemReMin(mats,list); const o={...(r||{})}; Object.entries(min).forEach(([k,n])=>{ const v=parseFloat(o[k]); if(isNaN(v)||v<n) o[k]=String(n); }); return o; };
 const reFill=r=>{ const o={...(r||{})}; const a=parseFloat(o.adults); REENTRY_GROUPS.forEach(g=>{ if(o[g.k]===""||o[g.k]==null||o[g.k]==="__o"){ const d=parseFloat(SPRAY_RE_DEF[g.k]); o[g.k]=String(!isNaN(a)&&a>d?a:d); } }); return o; };
 const REENTRY_LABEL_ADULTS = {"דלתא סופר":"1","טמפריד":"1","דינופליי":"1"};
 const reentryShown = r => [...REENTRY_GROUPS,...REENTRY_LEGACY].filter(g=>r&&r[g.k]);
@@ -3336,10 +3337,10 @@ function AiInstrList(){ const [open,setOpen]=useState(false); const hid=instrHid
   return <div style={{marginTop:8}}><button type="button" onClick={()=>setOpen(o=>!o)} style={{width:"100%",padding:"9px 12px",borderRadius:12,border:"1.5px solid #bae6fd",background:"#f0f9ff",color:"#0369a1",fontSize:14,fontWeight:800,cursor:"pointer",fontFamily:"inherit",textAlign:"right"}}>{open?"▲":"▼"} 🔢 רשימת ההנחיות לפי מספר</button>
     {open&&<div style={{background:"#fff",borderRadius:12,padding:"6px 10px",marginTop:6,maxHeight:300,overflowY:"auto"}}>{L.map(([n,t])=><div key={n} style={{display:"flex",gap:8,padding:"5px 0",borderBottom:"1px solid #f1f5f9",fontSize:13.5,lineHeight:1.4}}><b style={{color:"#0369a1",minWidth:22}}>{n}.</b><span>{t}</span></div>)}
       <div style={{fontSize:12,color:"#64748b",padding:"6px 0 2px"}}>אומרים: "הנחיות 1, 2, 4" או "הנחיות 1 עד 4"</div></div>}</div>; }
-function AiScript({mode}){ const S=AI_SCRIPTS[mode]; const [hints]=useHints(); const [show,setShow]=useState(false); if(!S) return null;
-  if(!hints&&!show) return <button type="button" onClick={()=>setShow(true)} style={{border:"none",background:"none",color:"#6d28d9",fontSize:13.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:"0 2px 8px"}}>📜 מה להגיד? (לחץ)</button>;
+function AiScript({mode}){ const S=AI_SCRIPTS[mode]; const [show,setShow0]=useState(()=>{ try{ return localStorage.getItem("h360_ai_script")!=="0"; }catch(e){ return true; } }); const setShow=v=>{ setShow0(v); try{ localStorage.setItem("h360_ai_script",v?"1":"0"); }catch(e){} }; if(!S) return null;
+  if(!show) return <button type="button" onClick={()=>setShow(true)} style={{border:"none",background:"none",color:"#6d28d9",fontSize:13.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:"0 2px 8px"}}>📜 מה להגיד? (לחץ)</button>;
   return <div style={{background:"#f1f5f9",borderRadius:14,padding:"10px",marginBottom:10}}>
-    <div style={{fontSize:13,fontWeight:800,color:"#334155",margin:"0 4px 8px"}}>מה להגיד — לפי הסדר (מה שלא נאמר נשאר ריק):</div>
+    <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 4px 8px"}}><div style={{flex:1,fontSize:13,fontWeight:800,color:"#334155"}}>מה להגיד — לפי הסדר (מה שלא נאמר נשאר ריק):</div><button type="button" onClick={()=>setShow(false)} style={{border:"none",background:"none",color:"#64748b",fontSize:12.5,cursor:"pointer",fontFamily:"inherit"}}>הסתר ▲</button></div>
     <div style={{display:"flex",flexDirection:"column",gap:6}}>{S.s.map(([ic,h,d],i)=><div key={i} style={{background:"#fff",borderRadius:12,padding:"8px 12px",display:"flex",gap:10,alignItems:"center",boxShadow:"0 1px 2px rgba(0,0,0,.04)"}}>
       <span style={{minWidth:22,height:22,borderRadius:11,background:"#ede9fe",color:"#6d28d9",fontSize:12,fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{i+1}</span>
       <span style={{fontSize:18}}>{ic}</span><div style={{lineHeight:1.3}}><div style={{fontSize:14.5,fontWeight:800,color:"#0f172a"}}>{h}</div><div style={{fontSize:12.5,color:"#64748b"}}>{d}</div></div></div>)}</div>
@@ -3762,6 +3763,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
         else { const lab=matNames.map(n=>REENTRY_LABEL_ADULTS[n]).filter(Boolean).map(Number); if(lab.length) r.adults=String(Math.max(...lab)); }
       }
       if(hasSpray&&!REENTRY_GROUPS.every(g=>r[g.k]==="0")) r=reFill(r);
+      r=reRaise(r,f.materials);
       setF(x=>({...x,reentry:r}));
     }
     // רק הנחיות ששייכות למזיקים ולטיפול של היום (לא "סוחבים" הנחיות של מכרסמים מיומן קודם)
@@ -3891,7 +3893,14 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
   };
   // טיוטה מהעוזר החכם — ממלאים פעם אחת כשהיומן נפתח
   React.useEffect(()=>{ if(!aiR) return; const t=setTimeout(()=>fillWithHighlight(elRef,()=>applySmart(aiR)),250); return()=>clearTimeout(t); },[]);
-  const setReentry=(k,v)=>{touched.current.reentry=true;setF(x=>({...x,reentry:{...x.reentry,[k]:v}}));};
+  const chemRe=CHEMRE_STORE.use(); const reMin=chemReMin(f.materials,chemRe);
+  // בניין משותף: אין קומה / דירה / חדרים — מנקים מה שהגיע מהלקוח או מהתור
+  React.useEffect(()=>{ const pl=f.place||{}; if(pl.type!=="בניין משותף") return; if(f.unit||pl.floor||pl.rooms||(pl.levels&&pl.levels!=="1")) setF(x=>({...x,unit:"",place:{...(x.place||{}),floor:"",rooms:"",levels:"1"}})); },[(f.place||{}).type]);
+  const setReentry=(k,v)=>{ touched.current.reentry=true; const n=parseFloat(v), mn=reMin.min[k];
+    if(mn!=null&&!isNaN(n)&&n<mn){ showToast("🏷️ לפי התווית של "+reMin.src[k]+" — לא פחות מ"+hrsLabel(String(mn))); v=String(mn); }
+    setF(x=>({...x,reentry:{...x.reentry,[k]:v}})); };
+  // חומר עם זמני תווית — הזמן ביומן תמיד לפחות כמו בתווית (גם אם נבחר חומר אחרי שמילאת)
+  React.useEffect(()=>{ if(!f.exterminate) return; const r2=reRaise(f.reentry,f.materials,chemRe); if(REENTRY_GROUPS.some(g=>String(r2[g.k]||"")!==String(f.reentry[g.k]||""))) setF(x=>({...x,reentry:reRaise(x.reentry,x.materials,chemRe)})); },[JSON.stringify(reMin.min),f.exterminate]);
   const toggleInstr=t=>{touched.current.instr=true;setF(x=>({...x,instructions:x.instructions.includes(t)?x.instructions.filter(y=>y!==t):[...x.instructions,t]}));};
   const [instrAdd,setInstrAdd]=useState("");
   const [instrMore,setInstrMore]=useState(false);
@@ -3977,7 +3986,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
           <input list="el-streets" value={sp.street} onChange={e=>setA("street",e.target.value)} placeholder="לדוגמה: הרצל 12" autoComplete="off" style={{width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:15,boxSizing:"border-box",fontFamily:"inherit"}}/>
           <datalist id="el-streets">{elStreets.map(st=><option key={st} value={st+" "}/>)}</datalist></div>
       </G2>; })()}
-    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}><Inp label="קומה / דירה" value={f.unit} onChange={v=>set("unit",v)} placeholder="קומה 3 · דירה 1"/><Inp label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/></div>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>{(f.place||{}).type!=="בניין משותף"&&<Inp label="קומה / דירה" value={f.unit} onChange={v=>set("unit",v)} placeholder="קומה 3 · דירה 1"/>}<Inp label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/></div>
 
     </>)}
     {sec("service","🧾","סוג השירות",serviceLabel(f)||"לא נבחר",f.exterminate||f.services.length?"ok":"req",<div>
@@ -4073,7 +4082,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
     </>)}
     {f.exterminate&&sec("reentry","⏱️","זמן מחוץ למקום",reSum,reSum?"ok":"opt",<>
     <div>
-      {(()=>{const all0=REENTRY_GROUPS.every(g=>f.reentry[g.k]==="0");return <button type="button" onClick={()=>{touched.current.reentry=true;setF(x=>({...x,reentry:all0?{}:{adults:"0",babies:"0",animals:"0"}}));}} style={{width:"100%",display:"flex",alignItems:"center",gap:8,padding:"10px 12px",borderRadius:10,border:"1.5px solid "+(all0?"#16a34a":"#e2e8f0"),background:all0?"#dcfce7":"#fff",color:all0?"#14532d":"#334155",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit",marginBottom:8}}>
+      {(()=>{const all0=REENTRY_GROUPS.every(g=>f.reentry[g.k]==="0");return <button type="button" onClick={()=>{ if(!all0&&Object.keys(reMin.min).some(k=>reMin.min[k]>0)){ showToast("🏷️ לפי התווית צריך לצאת — אי אפשר לסמן \"אין צורך לצאת\""); return; } touched.current.reentry=true;setF(x=>({...x,reentry:all0?{}:{adults:"0",babies:"0",animals:"0"}}));}} style={{width:"100%",display:"flex",alignItems:"center",gap:8,padding:"10px 12px",borderRadius:10,border:"1.5px solid "+(all0?"#16a34a":"#e2e8f0"),background:all0?"#dcfce7":"#fff",color:all0?"#14532d":"#334155",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit",marginBottom:8}}>
         <span style={{width:20,height:20,borderRadius:5,border:"1.5px solid "+(all0?"#16a34a":"#cbd5e1"),background:all0?"#16a34a":"#fff",color:"#fff",fontSize:13,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{all0?"✓":""}</span>✅ אין צורך לצאת מהמקום{!hasSpray&&hasBait?<span className="h360-hint" style={{fontWeight:400,fontSize:12,color:"#64748b"}}> (תיבות / מלכודות — בלי ריסוס)</span>:null}</button>;})()}
       {REENTRY_GROUPS.map(g=><div key={g.k} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"4px 0"}}>
         <span style={{fontSize:13,color:"#334155",fontWeight:600}}>{g.l}</span>
@@ -4081,10 +4090,11 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
         {(other||v==="__o")&&<input autoFocus={v==="__o"} value={v==="__o"?"":v} onChange={e=>setReentry(g.k,e.target.value||"__o")} placeholder="למשל: עד שהריח יתפוגג" style={{width:150,padding:"5px 8px",borderRadius:8,border:"1.5px solid #2563eb",fontSize:13,fontFamily:"inherit"}}/>}
         <select value={other?"__o":v} onChange={e=>setReentry(g.k,e.target.value)} style={{flexShrink:0,width:112,padding:"5px 8px",borderRadius:8,border:"1.5px solid "+(f.reentry[g.k]?"#2563eb":"#e2e8f0"),background:"#fff",fontSize:13,fontWeight:f.reentry[g.k]?700:400,fontFamily:"inherit",color:"#0f172a"}}>
           <option value="">לא צוין</option>
-          {REENTRY_OPTS.map(o=><option key={o} value={o}>{hrsLabel(o)}</option>)}
+          {REENTRY_OPTS.map(o=><option key={o} value={o} disabled={reMin.min[g.k]!=null&&parseFloat(o)<reMin.min[g.k]}>{hrsLabel(o)}</option>)}
           <option value="__o">אחר…</option>
         </select></div>; })()}
       </div>)}
+      <ChemLabelBox mats={f.materials.filter(isSprayMat)} list={chemRe}/>
     </div>
 
     </>)}
@@ -6288,7 +6298,8 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
   const [logAppt,setLogAppt]=useState(null); const [logEdit,setLogEdit]=useState(false); const [aiDraft,setAiDraft]=useState(null); const aiMem=AI_MEM; const aiApptHid=React.useRef(null); const setAiOpen=v=>{ if(v) aiOpenGlobal(); };
   // פעולות שהעוזר (שפתוח מכל מקום) מבקש מהיומן: לפתוח טיוטת יומן ביצוע / חשבונית / תור
   React.useEffect(()=>{ const f=e=>{ const {kind,p}=e.detail||{};
-      if(kind==="log"){ setAiDraft(p.d); setLogEdit(false); setLogAppt(p.a); }
+      if(kind==="log"){ // אם כבר פתוח יומן — סוגרים ופותחים מחדש עם מה שהעוזר מילא (אחרת הטופס הפתוח לא מתעדכן)
+        setLogAppt(null); setTimeout(()=>{ setAiDraft(p.d); setLogEdit(false); setLogAppt(p.a); },40); }
       else if(kind==="inv"){ setInvAppt(p.a); }
       else if(kind==="appt"){ const {cust,r,hid,text}=p; aiApptHid.current=hid; window.__h360PendingOrder=cust?{...cust}:null;
         setPrefill({date:r.apptDate||"",time:r.apptTime||"",workerId:currentUser.id});
@@ -6995,6 +7006,31 @@ function makeCompanyStore(prefix,lsKey,defaults,evt){
   const use=()=>{ const [l,setL]=useState(()=>get()); React.useEffect(()=>{ let on=true; load().then(v=>on&&setL(v)); const h=()=>setL(get()); window.addEventListener(evt,h); return ()=>{on=false;window.removeEventListener(evt,h);}; },[]); return l; };
   return {get,load,save,use};
 }
+// 🏷️ זמני יציאה לפי תווית החומר — נשמר לכל חומר פעם אחת (בענן, לכל החברה). ביומן: אפשר להאריך, לא לקצר.
+const CHEMRE_STORE=makeCompanyStore("chemre","h360_chemre",()=>Object.entries(REENTRY_LABEL_ADULTS).map(([name,a])=>({name,adults:a,babies:"",animals:""})),"h360-chemre");
+const chemReOf=name=>(CHEMRE_STORE.get()||[]).find(x=>x&&x.name===name)||null;
+const isSprayMat=m=>!m.method||["ריסוס","ערפול","אבקה","פיזור גרגירים"].includes(m.method);
+// המינימום לכל קבוצה = הכי ארוך מבין החומרים שרוססו; src = איזה חומר קבע
+const chemReMin=(mats,list)=>{ const out={}, src={}; const L=list||CHEMRE_STORE.get()||[];
+  (mats||[]).filter(isSprayMat).forEach(m=>{ const r=L.find(x=>x&&x.name===m.name); if(!r) return; REENTRY_GROUPS.forEach(g=>{ const n=parseFloat(r[g.k]); if(!isNaN(n)&&(out[g.k]==null||n>out[g.k])){ out[g.k]=n; src[g.k]=m.name; } }); });
+  return {min:out,src}; };
+function ChemLabelBox({mats,list}){
+  const names=[...new Set((mats||[]).map(m=>m.name).filter(Boolean))]; const [ed,setEd]=useState(null); const [busy,setBusy]=useState(false);
+  if(!names.length) return null;
+  const save=async()=>{ setBusy(true); try{ const L=(list||[]).filter(x=>x&&x.name!==ed.name); await CHEMRE_STORE.save([...L,{name:ed.name,adults:ed.adults,babies:ed.babies,animals:ed.animals,at:new Date().toISOString()}]); setEd(null); showToast("🏷️ נשמר — מעכשיו "+ed.name+" ימלא את הזמנים לבד"); }catch(e){ alert("שגיאה בשמירה: "+(e.message||e)); } setBusy(false); };
+  const sel=(k)=><select value={ed[k]||""} onChange={e=>setEd({...ed,[k]:e.target.value})} style={{padding:"5px 6px",borderRadius:8,border:"1.5px solid #cbd5e1",fontSize:13,fontFamily:"inherit"}}><option value="">לא כתוב</option>{REENTRY_OPTS.map(o=><option key={o} value={o}>{hrsLabel(o)}</option>)}</select>;
+  return <div style={{marginTop:10,background:"#f8fafc",border:"1px dashed #cbd5e1",borderRadius:10,padding:"8px 10px"}}>
+    <div style={{fontSize:12.5,fontWeight:800,color:"#334155",marginBottom:4}}>🏷️ לפי תווית החומר <span style={{fontWeight:400,color:"#64748b"}}>(אפשר להאריך, לא לקצר)</span></div>
+    {names.map(n=>{ const r=(list||[]).find(x=>x&&x.name===n); const txt=r?REENTRY_GROUPS.filter(g=>r[g.k]!==""&&r[g.k]!=null).map(g=>g.l.split(" ")[0]+" "+hrsLabel(r[g.k])).join(" · "):"";
+      return ed&&ed.name===n?<div key={n} style={{padding:"6px 0",borderTop:"1px solid #e2e8f0"}}>
+        <div style={{fontSize:13,fontWeight:700,marginBottom:6}}>{n} — מה כתוב בתווית?</div>
+        {REENTRY_GROUPS.map(g=><div key={g.k} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,padding:"3px 0",fontSize:12.5}}><span>{g.l}</span>{sel(g.k)}</div>)}
+        <div style={{display:"flex",gap:6,marginTop:6}}><Btn sm disabled={busy} onClick={save}>💾 שמור לחומר</Btn><Btn sm v="ghost" onClick={()=>setEd(null)}>ביטול</Btn></div>
+      </div>:<div key={n} style={{display:"flex",alignItems:"center",gap:8,padding:"4px 0",borderTop:"1px solid #eef2f7",fontSize:13}}>
+        <b style={{flexShrink:0}}>{n}</b><span style={{flex:1,color:txt?"#0f172a":"#b45309"}}>{txt||"עוד לא הוזנו זמני תווית"}</span>
+        <button type="button" onClick={()=>setEd({name:n,adults:r?r.adults||"":"",babies:r?r.babies||"":"",animals:r?r.animals||"":""})} style={{border:"1px solid #cbd5e1",background:"#fff",borderRadius:20,padding:"3px 10px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>{txt?"✏️":"➕ הזן מהתווית"}</button>
+      </div>; })}
+  </div>; }
 const PREP_VER=2;
 const prepDefaults=()=>Object.entries(PREP_DEFAULT).map(([pest,v],i)=>({id:"d"+i,pest,aliases:v.aliases||[],before:v.before||[],during:v.during||[],after:v.after||[],important:v.important||[],v:PREP_VER}));
 const PREP_STORE=makeCompanyStore("prep","h360_prep_tpl",prepDefaults,"h360-prep");
@@ -14929,7 +14965,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "270";
+const APP_BUILD = "271";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15544,8 +15580,8 @@ function App(){
             {tab==="invoices"&&(()=>{ const own=permOf(authUser,"invoices")==="own"; const meW=myWorkerFor(user,activeWorkers); return <Invoices mineOnly={own?{id:authUser.id,workerName:meW?meW.name:authUser.name}:null} finance={activeFinance} setFinance={setFinance} customers={customers} setCustomers={setCustomers} appointments={jobAppointments} execLogs={own?execLogs.filter(l=>l.workerName===(meW?meW.name:authUser.name)):execLogs} setExecLogs={setExecLogs}/>; })()}
             {tab==="maintenance"&&<Maintenance maintenance={activeMaintenance} setMaintenance={setMaintenance} customers={customers} setCustomers={setCustomers} appointments={appointments.filter(a=>!isPersonal(a))} setAppointments={setAppointments} workers={activeWorkers} execLogs={execLogs} setExecLogs={setExecLogs}/>}
             {tab==="projects"&&<Projects projects={activeProjects} setProjects={setProjects} workers={activeWorkers} appointments={jobAppointments} setAppointments={setAppointments} customers={customers} setCustomers={setCustomers}/>}
-            {aiOpenG&&user&&<AssistantModal mem={AI_MEM} appointments={appointments} customers={customers} execLogs={execLogs} finance={activeFinance} currentUser={user} onClose={()=>setAiOpenG(false)}
-              onOpenLog={(a,d)=>aiAct("log",{a,d})} onOpenInvoice={a=>aiAct("inv",{a})} onOpenAppt={p=>aiAct("appt",p)}/>}
+            {aiOpenG&&user&&ReactDOM.createPortal(<div style={{position:"relative",zIndex:9400}}><AssistantModal mem={AI_MEM} appointments={appointments} customers={customers} execLogs={execLogs} finance={activeFinance} currentUser={user} onClose={()=>setAiOpenG(false)}
+              onOpenLog={(a,d)=>aiAct("log",{a,d})} onOpenInvoice={a=>aiAct("inv",{a})} onOpenAppt={p=>aiAct("appt",p)}/></div>,document.body)}
             {tab==="logtpl"&&<LogTplScreen/>}
             {tab==="instrblk"&&<BlkScreen/>}
             {tab==="aihist"&&<div style={{maxWidth:isMobile?640:1100,margin:"0 auto",padding:"4px 2px"}}><h2 style={{margin:"0 0 4px",fontSize:20}}>🤖 היסטוריית עוזר</h2><div className="h360-hint" style={{fontSize:13.5,color:"#64748b",marginBottom:12}}>כל מה שביקשת מהעוזר, מהחדש לישן. לחץ "ערוך" כדי לתקן את היומן או לצפות בחשבונית. (נשמר במכשיר הזה)</div><AssistantHistory execLogs={execLogs} finance={activeFinance}/></div>}
