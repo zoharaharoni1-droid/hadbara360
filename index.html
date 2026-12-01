@@ -9918,6 +9918,12 @@ function SignSetupModal({onClose}){
   const list=SIGKEY_STORE.use(); const k=(list||[]).find(x=>x&&x.certPem&&!x.retired)||null;
   const [,force]=useState(0); React.useEffect(()=>{ const h=()=>force(x=>x+1); window.addEventListener("h360-sigkey",h); return ()=>window.removeEventListener("h360-sigkey",h); },[]);
   const unlocked=!!(k&&sigUnlockedPem());
+  const [chg,setChg]=useState(false); const [np,setNp]=useState(""); const [np2,setNp2]=useState("");
+  const changePw=async()=>{ const pem=sigUnlockedPem(); if(!k||!pem) return alert("קודם צריך שהחתימה תהיה פתוחה במכשיר הזה");
+    if(np.length<8) return alert("סיסמה של 8 תווים לפחות"); if(np!==np2) return alert("הסיסמאות לא זהות"); if(!navigator.onLine||!sb) return alert("צריך רשת כדי לשמור");
+    setBusy("⏳ שומר…"); try{ await loadForge(); const enc=sigEncryptKey(pem,np); await SIGKEY_STORE.save((list||[]).map(x=>x&&x.fingerprint===k.fingerprint&&!x.retired?{...x,encKey:enc,pwChangedAt:new Date().toISOString()}:x));
+      setNp(""); setNp2(""); setChg(false); setBusy(""); alert("✅ הסיסמה הוחלפה. אותה חתימה, סיסמה חדשה.\nרשום אותה עכשיו במקום בטוח — בטלפון ובמחשב אחר תתבקש אותה פעם אחת."); }
+    catch(e){ setBusy(""); alert("השמירה נכשלה: "+(e.message||e)); } };
   const [mk,setMk]=useState(false); const [pw,setPw]=useState(""); const [pw2,setPw2]=useState(""); const [show,setShow]=useState(false); const [busy,setBusy]=useState("");
   const create=async()=>{
     if(pw.length<8) return alert("סיסמה של 8 תווים לפחות"); if(pw!==pw2) return alert("הסיסמאות לא זהות");
@@ -9952,8 +9958,20 @@ function SignSetupModal({onClose}){
         {!unlocked?<Btn sm onClick={()=>sigEnsureUnlocked()}>🔓 פתח במכשיר הזה</Btn>:<Btn sm v="secondary" onClick={sigLock}>🔒 נעל במכשיר הזה</Btn>}
         <Btn sm v="secondary" disabled={!!busy} onClick={test}>🧪 מסמך בדיקה חתום</Btn>
         <Btn sm v="secondary" onClick={sigDownloadCert}>⬇️ הורד תעודה (.cer)</Btn>
+        {unlocked&&<Btn sm v="secondary" onClick={()=>setChg(x=>!x)}>🔑 קבע סיסמה חדשה</Btn>}
         <Btn sm v="ghost" onClick={()=>setMk(true)}>החלפת חתימה</Btn>
-      </div></div>
+      </div>
+      {chg&&unlocked&&<div style={{marginTop:10,borderTop:"1px solid #e2e8f0",paddingTop:10}}>
+        <div style={{fontWeight:800,marginBottom:4}}>🔑 סיסמה חדשה לאותה חתימה</div>
+        <div style={{color:"#475569",marginBottom:6}}>לא צריך לזכור את הישנה — המכשיר הזה כבר פתוח. בחר סיסמה חדשה (8 תווים לפחות) ו<b>רשום אותה במקום בטוח</b>. היא תשמש בכל טלפון ומחשב אחר.</div>
+        <div style={{display:"grid",gap:6}}>
+          <input type={show?"text":"password"} autoComplete="new-password" placeholder="סיסמה חדשה" value={np} onChange={e=>setNp(e.target.value)} style={inp}/>
+          <input type={show?"text":"password"} autoComplete="new-password" placeholder="שוב את אותה סיסמה" value={np2} onChange={e=>setNp2(e.target.value)} style={inp}/>
+          <label style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/>הצג סיסמה</label>
+        </div>
+        <div style={{display:"flex",gap:6,marginTop:8}}><Btn disabled={!!busy} onClick={changePw}>💾 שמור סיסמה חדשה</Btn><Btn v="ghost" onClick={()=>setChg(false)}>ביטול</Btn></div>
+      </div>}
+      </div>
     :<div style={{...box,borderColor:"#fcd34d",background:"#fffbeb"}}><b>אין עדיין חתימה.</b> בלי חתימה, לקוח עסקי לא יכול להשתמש בקובץ ה-PDF כחשבונית מקור לקיזוז מע״מ.</div>}
     {(mk||!k)&&<div style={box}>
       <div style={{fontWeight:800,marginBottom:4}}>{k?"חתימה חדשה":"יצירת חתימה"} · על שם {COMPANY.legalName||COMPANY.name} (ע.מ. {COMPANY.taxId})</div>
@@ -15101,7 +15119,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "279";
+const APP_BUILD = "280";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
