@@ -5927,7 +5927,7 @@ function myWorkerFor(currentUser,workers){
   return ws.find(w=>String(w.crmUserId)===String(currentUser&&currentUser.id))||ws.find(w=>String(w.name||"").trim()===String(currentUser&&currentUser.name||"").trim())||null;
 }
 // ═══ ✍️ רישום מהיר ביומן: מלל חופשי בשעה שבחרת (כמו ביומן גוגל) — בלי טופס. אפשר להשלים להזמנה מסודרת אחר כך ═══
-function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onCancel,onConvert,text,setText}){
+function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onCancel,onConvert,onTask,text,setText}){
   const me=myWorkerFor(currentUser,workers);
   const techs=(workers||[]).filter(w=>!w.deleted&&w.status!=="לא פעיל");
   const addHour=t=>{const [h,m]=String(t||"09:00").split(":").map(n=>parseInt(n)||0);return String(Math.min(h+2,23)).padStart(2,"0")+":"+String(m).padStart(2,"0");};
@@ -5935,9 +5935,9 @@ function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onC
   const ilC=useIlCities(); const cityNames=React.useMemo(()=>ilC.map(c=>c.name),[ilC.length]);
   const [date,setDate]=useState(prefill.date||todayStr());
   const [from,setFrom]=useState(prefill.time||"08:00");
-  const [to,setTo]=useState("");
+  const [to,setTo]=useState(prefill.to||"");
   const [allDay,setAllDay]=useState(!prefill.time);
-  const [kind,setKind]=useState("job");
+  const kind="job";
   const [wid,setWid]=useState(String(prefill.workerId??(me?me.id:(techs[0]||{}).id??"")));
   const ta=React.useRef(null); React.useEffect(()=>{ setTimeout(()=>{ try{ ta.current&&ta.current.focus(); }catch(e){} },150); },[]);
   const r=React.useMemo(()=>txt.trim()?waParse(txt,cityNames):null,[txt,cityNames.length]);
@@ -5946,6 +5946,7 @@ function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onC
   const fld={width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:15,boxSizing:"border-box",background:"#fff",fontFamily:"inherit"};
   const lbl={fontSize:13,color:CLR.muted,display:"block",marginBottom:4,fontWeight:500};
   const add=t=>setTxt(x=>(x?x.replace(/\s+$/,"")+" ":"")+t);
+  const meta=()=>({date,time:allDay?"":from,to:allDay?"":to,allDay,workerId:wid});
   const save=()=>{
     const text=txt.trim(); if(!text) return alert("כתוב משהו קודם");
     const toE=(allDay||to>from)?to:addHour(from);
@@ -5968,9 +5969,12 @@ function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onC
       <ContactPickBtn onPick={c=>add(contactLine(c))}/>
     </div>
     {chips.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>{chips.map((c,i)=><span key={i} style={{background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:20,padding:"3px 10px",fontSize:12}}>{c}</span>)}<span style={{fontSize:11,color:"#64748b",alignSelf:"center"}}>זוהה אוטומטית</span></div>}
-    <div style={{display:"flex",gap:4,background:"#f1f5f9",borderRadius:10,padding:4,marginBottom:10}}>
-      {[["job","🐜 עבודה / לקוח"],["personal","📌 משימה אישית"]].map(([k,l])=><button key={k} type="button" onClick={()=>setKind(k)} style={{flex:1,padding:"8px 6px",borderRadius:8,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:14,fontWeight:kind===k?800:500,background:kind===k?"#fff":"transparent",color:kind===k?(k==="personal"?PERSONAL_CLR:CLR.primary):"#64748b",boxShadow:kind===k?"0 1px 3px rgba(0,0,0,.12)":"none"}}>{l}</button>)}
-    </div>
+    {(onConvert||onTask)&&<div style={{display:"flex",gap:8,marginBottom:4}}>
+      {onConvert&&<button type="button" onClick={()=>onConvert(txt,meta())} style={{flex:1,padding:"13px 8px",borderRadius:12,border:"2px solid "+CLR.primary,background:"#fff",color:CLR.primary,fontSize:16,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>📝 הזמנת עבודה</button>}
+      {onTask&&<button type="button" onClick={()=>onTask(txt,meta())} style={{flex:1,padding:"13px 8px",borderRadius:12,border:"2px solid "+PERSONAL_CLR,background:"#fff",color:PERSONAL_CLR,fontSize:16,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>📌 משימה</button>}
+    </div>}
+    {(onConvert||onTask)&&<div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:10}}>פותח טופס מלא — מה שכתבת, היום והשעה עוברים איתך. אפשר גם לא לפתוח כלום ורק לשמור למטה.</div>}
+    <div style={{borderTop:"1px solid #e2e8f0",margin:"6px 0 10px"}}/>
     <div style={{display:"grid",gridTemplateColumns:allDay?"1fr":"1fr 1fr",gap:8,marginBottom:6}}>
       <div style={{gridColumn:"1 / -1"}}><label style={lbl}>תאריך</label><input type="date" value={date} onChange={e=>setDate(e.target.value)} style={fld}/></div>
       {!allDay&&<div><label style={lbl}>משעה</label><input type="time" value={from} onChange={e=>{const v=e.target.value;setFrom(v);if(to&&to<=v)setTo("");}} style={fld}/></div>}
@@ -5979,8 +5983,7 @@ function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onC
     <label style={{display:"flex",alignItems:"center",gap:8,fontSize:14,marginBottom:10,cursor:"pointer"}}><input type="checkbox" checked={allDay} onChange={e=>setAllDay(e.target.checked)} style={{width:18,height:18}}/> ☀️ במהלך היום (בלי שעה קבועה)</label>
     {techs.length>1&&<div style={{marginBottom:12}}><label style={lbl}>ביומן של</label><select value={wid} onChange={e=>setWid(e.target.value)} style={fld}>{techs.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></div>}
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-      <Btn style={{flex:"2 1 160px",background:kind==="personal"?PERSONAL_CLR:CLR.primary}} onClick={save}>💾 שמור ביומן</Btn>
-      {kind==="job"&&onConvert&&<Btn v="secondary" style={{flex:"1 1 160px"}} onClick={()=>{ if(!txt.trim()) return alert("כתוב משהו קודם"); onConvert(txt,{date,time:allDay?"":from,workerId:wid}); }}>📋 מלא כהזמנה מסודרת</Btn>}
+      <Btn style={{flex:"2 1 160px",background:CLR.primary}} onClick={save}>💾 שמור ביומן</Btn>
       <Btn v="ghost" style={{flex:"1 1 90px"}} onClick={onCancel}>ביטול</Btn>
     </div>
   </div>;
@@ -5990,13 +5993,13 @@ function PersonalTaskForm({task,prefill={},workers=[],currentUser,onSave,onDelet
   const addHour=t=>{const [h,m]=String(t||"09:00").split(":").map(n=>parseInt(n)||0);const x=Math.min(h+1,23);return String(x).padStart(2,"0")+":"+String(m).padStart(2,"0");};
   const tw0=String(task?.timeWindow||"").split(/[–-]/).map(s=>s.trim());
   const me=myWorkerFor(currentUser,workers);
-  const [title,setTitle]=useState(task?personalTitle(task):"");
+  const [title,setTitle]=useState(task?personalTitle(task):(prefill.title||""));
   const [date,setDate]=useState(task?.date||prefill.date||todayStr());
   const [from,setFrom]=useState(tw0[0]||task?.time||prefill.time||"09:00");
-  const [to,setTo]=useState(tw0[1]||addHour(task?.time||prefill.time||"09:00"));
-  const [mode,setMode]=useState(task?(task.rolling?"roll":task.blockDay?"block":isAllDay(task)?"flex":"time"):(prefill.time?"time":"time"));
+  const [to,setTo]=useState(tw0[1]||(!task&&prefill.to&&prefill.time&&prefill.to>prefill.time?prefill.to:"")||addHour(task?.time||prefill.time||"09:00"));
+  const [mode,setMode]=useState(task?(task.rolling?"roll":task.blockDay?"block":isAllDay(task)?"flex":"time"):(prefill.allDay?"flex":"time"));
   const allDay=mode!=="time";
-  const [notes,setNotes]=useState(task?.notes||"");
+  const [notes,setNotes]=useState(task?.notes||prefill.notes||"");
   const [wid,setWid]=useState(String(task?.workerId??prefill.workerId??(me?me.id:"")));
   const techs=(workers||[]).filter(w=>!w.deleted&&w.status!=="לא פעיל");
   const fld={width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:14,boxSizing:"border-box",background:"#f9fafb",fontFamily:"inherit"};
@@ -6640,13 +6643,14 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
         </tr>)}</tbody>
       </table>
     </div>}
-    {showNew&&<Modal title={(newKind==="personal"?"📌 משימה חדשה ביומן — ":newKind==="free"?"✍️ רישום מהיר — ":"📝 הזמנת עבודה חדשה — ")+(prefill.date?fmtDate(prefill.date):"")+" "+(prefill.time||"")} onClose={()=>{setShowNew(false);setFullText(null);setConvertId(null);setFreeDraft(""); if(aiApptHid.current){ aiApptHid.current=null; setTimeout(()=>setAiOpen(true),60); } }} width={newKind==="job"?860:540}>
-      <div style={{display:"flex",gap:4,background:"#f1f5f9",borderRadius:10,padding:4,marginBottom:12}}>
-        {[["free","✍️ רישום מהיר"],["job","🐜 הזמנת עבודה"],["personal","📌 משימה"]].map(([k,l])=><button key={k} type="button" onClick={()=>{ if(k==="job"&&newKind==="free"&&freeDraft.trim()&&(!fullText||fullText.text!==freeDraft)) setFullText({text:freeDraft,n:Date.now()}); setNewKind(k); }} style={{flex:1,padding:"9px 6px",borderRadius:8,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:14,fontWeight:newKind===k?800:500,background:newKind===k?"#fff":"transparent",color:newKind===k?(k==="personal"?PERSONAL_CLR:CLR.primary):"#64748b",boxShadow:newKind===k?"0 1px 3px rgba(0,0,0,.12)":"none"}}>{l}</button>)}
-      </div>
+    {showNew&&<Modal title={(newKind==="personal"?"📌 משימה חדשה ביומן — ":newKind==="free"?"➕ חדש ביומן — ":"📝 הזמנת עבודה חדשה — ")+(prefill.date?fmtDate(prefill.date):"")+(newKind==="free"?"":" "+(prefill.time||""))} onClose={()=>{setShowNew(false);setFullText(null);setConvertId(null);setFreeDraft(""); if(aiApptHid.current){ aiApptHid.current=null; setTimeout(()=>setAiOpen(true),60); } }} width={newKind==="job"?860:540}>
+      {newKind!=="free"&&<div style={{display:"flex",gap:4,background:"#f1f5f9",borderRadius:10,padding:4,marginBottom:12}}>
+        {[["free","↩ רישום מהיר"],["job","📝 הזמנת עבודה"],["personal","📌 משימה"]].map(([k,l])=><button key={k} type="button" onClick={()=>{ if(k==="job"&&newKind==="free"&&freeDraft.trim()&&(!fullText||fullText.text!==freeDraft)) setFullText({text:freeDraft,n:Date.now()}); setNewKind(k); }} style={{flex:1,padding:"9px 6px",borderRadius:8,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:14,fontWeight:newKind===k?800:500,background:newKind===k?"#fff":"transparent",color:newKind===k?(k==="personal"?PERSONAL_CLR:CLR.primary):"#64748b",boxShadow:newKind===k?"0 1px 3px rgba(0,0,0,.12)":"none"}}>{l}</button>)}
+      </div>}
       {newKind==="free"?<FreeNoteForm prefill={prefill} workers={workers} customers={customers} currentUser={currentUser} text={freeDraft} setText={setFreeDraft} onCancel={()=>{setShowNew(false);setFreeDraft("");}}
         onSave={t=>{setAppointments(as=>[...as,{...t,id:nextId(as)}]);setShowNew(false);setFreeDraft("");showToast("✅ נרשם ביומן");}}
-        onConvert={(text,pf)=>{setPrefill(x=>({...x,...pf}));setFullText({text,n:Date.now()});setNewKind("job");}}/>
+        onConvert={(text,pf)=>{setPrefill(x=>({...x,...pf}));if(String(text||"").trim()) setFullText({text,n:Date.now()}); else setFullText(null); setNewKind("job");}}
+        onTask={(text,pf)=>{ const t=String(text||"").trim(); const first=t.split("\n")[0].replace(/\s+/g," ").trim(); setPrefill(x=>({...x,...pf,title:first.length>60?first.slice(0,58).replace(/\s+\S*$/,"")+"…":first,notes:t&&t!==first?t:""})); setNewKind("personal"); }}/>
       :newKind==="personal"?<PersonalTaskForm prefill={prefill} workers={workers} currentUser={currentUser} onCancel={()=>setShowNew(false)} onSave={t=>{setAppointments(as=>[...as,{...t,id:nextId(as)}]);setShowNew(false);}}/>:<>
       <div style={{fontSize:12,color:CLR.muted,marginBottom:12,background:CLR.primaryLight,borderRadius:8,padding:"8px 12px"}}>
         📅 נפתח מהיומן — התאריך והשעה מולאו מראש. השלם את שאר הפרטים ושגר.
@@ -15146,7 +15150,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "282";
+const APP_BUILD = "283";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
