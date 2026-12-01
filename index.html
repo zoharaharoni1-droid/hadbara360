@@ -9875,6 +9875,7 @@ function sigAskPassword(msg){ return new Promise(res=>{
     <div data-m style="font-size:13px;color:#475569;margin-bottom:10px;line-height:1.6"></div>
     <div style="display:flex;gap:6px"><input data-p type="password" autocomplete="current-password" style="flex:1;min-width:0;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px"/><button data-e type="button" title="הצג/הסתר" style="${btn}background:#f1f5f9">👁</button></div>
     <div data-err style="color:#b91c1c;font-size:13px;min-height:18px;margin-top:4px"></div>
+    <details style="font-size:12px;color:#64748b;margin-bottom:6px"><summary style="cursor:pointer">שכחתי את הסיסמה</summary>אי אפשר לשחזר אותה. יוצרים חתימה חדשה: 🧾 חשבוניות ← 🔏 חתימה דיגיטלית ← "החלפת חתימה". מסמכים שכבר נחתמו נשארים תקפים.</details>
     <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0 12px;color:#334155"><input data-r type="checkbox" checked/>לזכור במכשיר הזה (רק בטלפון / מחשב אישי שלך)</label>
     <div style="display:flex;gap:8px"><button data-ok type="button" style="${btn}background:#1a5c3a;color:#fff;flex:1">✅ חתום</button><button data-skip type="button" style="${btn}background:#f1f5f9;color:#64748b">ביטול</button></div></div>`;
   const q=s=>o.querySelector(s); q('[data-m]').textContent=msg||"המסמך הרשמי ייחתם בחתימה הדיגיטלית של העסק. הקלד את סיסמת החתימה.";
@@ -10175,7 +10176,7 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
     if(official&&T.accounting){
       if(!navigator.onLine) return alert("אין רשת. מסמך רשמי מקבל מספר מהשרת כדי שהמספור יהיה רציף ולא יוכפל — נסה שוב כשיש רשת.");
       if(!sigKey()){ try{ await SIGKEY_STORE.load(); }catch(e){} }
-      if(!sigKey()) return alert("🔏 אין חתימה דיגיטלית מוגדרת — מסמך רשמי יוצא רק חתום.\nהגדר אותה ב־⚙️ הגדרות → חתימה דיגיטלית, ואז הפק.");
+      if(!sigKey()) return alert("🔏 אין חתימה דיגיטלית מוגדרת — מסמך רשמי יוצא רק חתום.\nהגדר אותה ב־🧾 חשבוניות ← 🔏 חתימה דיגיטלית, ואז הפק.");
       if(!(await sigEnsureUnlocked("כל מסמך רשמי יוצא חתום. הקלד את סיסמת החתימה הדיגיטלית (פעם אחת במכשיר הזה)."))) return alert("המסמך לא הופק — בלי סיסמת החתימה אי אפשר להפיק מסמך רשמי.");
       if(!confirm("להפיק "+type+" רשמית ללקוח "+cx.name+" על סך "+money(receiptOnly?paidSum:tot.total)+"?\nאחרי ההפקה אי אפשר לשנות או למחוק את המסמך — רק לבטל בחשבונית זיכוי.")) return;
       setSaving(true);
@@ -15100,7 +15101,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "278";
+const APP_BUILD = "279";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
