@@ -2686,8 +2686,11 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
     else if(cat==="mine") rows=mine.map(n=>byName[n]||[n,"","","",(memory[n]||{}).active||legacy(n).active||"","",""]);
     else if(cat==="all") rows=reg;
     else rows=reg.filter(r=>regCat(r)===cat);
+    // התכשירים שמיועדים למזיק שסומן — ראשונים (למשל ג'ל לתיקנים לפני ג'ל לנמלים)
+    const keys=[...new Set((pests||[]).flatMap(p=>{ const t=String(p||""); if(/תיקן|ג['׳]וק/.test(t)) return ["תיקנ","תיקן"]; if(/מכרסמ|עכבר|חולד/.test(t)) return ["מכרסמ","עכבר","חולד"]; const w=t.split(/\s+/)[0].replace(/(ים|ות)$/,""); return w.length>=3?[w.slice(0,Math.min(4,w.length))]:[]; }))];
+    if(keys.length&&!qq&&cat!=="mine"){ const sc=r=>{ const tg=String(r[5]||"")+" "+String(r[0]||""); return keys.some(k=>tg.includes(k))?0:1; }; rows=rows.map((r,i)=>[r,i]).sort((a,b)=>sc(a[0])-sc(b[0])||a[1]-b[1]).map(x=>x[0]); }
     return rows;
-  },[qq,cat,reg,mine,memory]);
+  },[qq,cat,reg,mine,memory,(pests||[]).join("|")]);
   return <div>
     {!browse&&<button type="button" onClick={()=>setBrowse(true)} style={{width:"100%",border:"1.5px dashed #93c5fd",background:"#fff",color:"#2563eb",borderRadius:10,padding:"9px 12px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit",marginBottom:selected.length?10:0}}>+ הוסף חומר</button>}
     {browse&&<div style={{marginBottom:10}}>
@@ -10326,7 +10329,7 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
     <ProofHint items={[...lines.map((l,i)=>({k:"line"+i,label:"שורה "+(i+1),t:String(l.desc||""),set:v=>setLine(i,"desc",v)})),{k:"notes",label:"הערות",t:notes,set:setNotes},{k:"footer",label:"טקסט תחתון",t:footer,set:setFooter}]}/>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",position:"sticky",bottom:-20,background:"#fff",padding:"10px 0",borderTop:"1px solid #eef2f7"}}>
       <Btn onClick={async()=>{const r=await save(); if(r) setSendRec(r);}} disabled={saving} style={{flex:"1 1 100%"}}>{saving?"⏳ מפיק…":official&&T.accounting?"📤 הפק ושלח ללקוח":"📤 שמור ושלח ללקוח"}</Btn>
-      <Btn v="secondary" onClick={async()=>{const r=await save(); if(r) onClose();}} disabled={saving} style={{flex:1}}>{official&&T.accounting?"✅ הפק בלי לשלוח":"✅ שמור טיוטה"}</Btn>
+      <Btn v="secondary" onClick={async()=>{const r=await save(); if(r) onClose();}} disabled={saving} style={{flex:1}}>{official&&T.accounting?"✅ הפק בלי לשלוח":official?"✅ שמור בלי לשלוח":"✅ שמור טיוטה"}</Btn>
       <Btn v="secondary" onClick={()=>{ if(!cx.name.trim()) return alert("בחר לקוח"); printDoc({...build(),preview:official&&T.accounting,official:false}); }}>👁 תצוגה מקדימה</Btn>
       <Btn v="ghost" onClick={onClose}>ביטול</Btn>
     </div>
@@ -10740,7 +10743,7 @@ function Invoices({finance,setFinance,customers,setCustomers,appointments,execLo
       {false&&<div style={{padding:24,textAlign:"center",color:CLR.muted,background:"#fff",border:"1px solid #e2e8f0",borderRadius:12}}>אין מסמכים</div>}
       {filtered.map(f=>{const t=docTypeOf(f);const T=DOC_TYPES[t]||{};const legacy=!f.docType;
         const doc=legacy?{...f,docType:t,docSeq:f.invoiceNum,draft:true,cust:{name:f.customer,phone:f.phone,address:f.address},lines:[{desc:"הדברת "+(f.pestType||""),qty:"1",unit:"יח׳",price:String(f.amount)}],inclVat:false,before:f.amount,vat:r2(f.amount*VAT_RATE/100),total:totalOf(f),payments:[{method:f.payMethod||"",amount:totalOf(f),date:f.date}]}:f;
-        const isCred=t==="חשבונית זיכוי"; const paid=T.receipt||f.status==="שולם";
+        const isCred=t==="חשבונית זיכוי"; const fullCred=!isCred&&!!f.creditedBy&&(finance||[]).filter(x=>x&&x.docType==="חשבונית זיכוי"&&String(x.refDocId)===String(f.id)).reduce((a,x)=>a+Math.abs(totalOf(x)),0)>=Math.abs(totalOf(f))-0.01; const paid=T.receipt||f.status==="שולם"||fullCred;
         const ab=(c,bold)=>({border:"1px solid "+c+"40",background:c+"0f",color:c,borderRadius:9,padding:"7px 11px",fontSize:13,fontWeight:bold?800:700,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"});
         const svc=(f.lines||[]).map(l=>l.desc).filter(Boolean)[0]||f.pestType||"";
         return <div key={f.id} style={{background:"#fff",border:"1px solid #e2e8f0",borderRight:"4px solid "+(T.color||"#64748b"),borderRadius:12,padding:"12px 14px"}}>
@@ -10760,7 +10763,7 @@ function Invoices({finance,setFinance,customers,setCustomers,appointments,execLo
             <div style={{textAlign:"left",flexShrink:0}}>
               <div style={{fontSize:19,fontWeight:800,color:isCred?CLR.danger:"#0f172a"}}>{isCred?"-":""}{money(totalOf(f))}</div>
               <div style={{fontSize:11,color:"#64748b"}}>לפני מע״מ {money(f.before!=null?f.before:f.amount)}</div>
-              <div style={{marginTop:3}}>{isCred?<span style={{color:CLR.danger,fontSize:12,fontWeight:700}}>זיכוי</span>:paid?<span style={{color:"#166534",background:"#dcfce7",borderRadius:8,padding:"1px 8px",fontSize:12,fontWeight:700}}>✓ שולם</span>:<span style={{color:"#0369a1",background:"#e0f2fe",borderRadius:8,padding:"1px 8px",fontSize:12,fontWeight:700}}>פתוח{f.dueDate?" · עד "+fmtDate(f.dueDate):""}</span>}</div>
+              <div style={{marginTop:3}}>{isCred?<span style={{color:CLR.danger,fontSize:12,fontWeight:700}}>זיכוי</span>:fullCred?<span style={{color:CLR.danger,background:"#fee2e2",borderRadius:8,padding:"1px 8px",fontSize:12,fontWeight:700}}>בוטל בזיכוי</span>:paid?<span style={{color:"#166534",background:"#dcfce7",borderRadius:8,padding:"1px 8px",fontSize:12,fontWeight:700}}>✓ שולם</span>:<span style={{color:"#0369a1",background:"#e0f2fe",borderRadius:8,padding:"1px 8px",fontSize:12,fontWeight:700}}>פתוח{f.dueDate?" · עד "+fmtDate(f.dueDate):""}</span>}</div>
               {f.creditedBy?<div style={{fontSize:11,color:CLR.danger}}>זוכה ({f.creditedBy})</div>:null}
             </div>
           </div>
@@ -10772,8 +10775,8 @@ function Invoices({finance,setFinance,customers,setCustomers,appointments,execLo
             {f.signedPath&&<button onClick={()=>openSignedOriginal(f)} title="הקובץ החתום שנשלח ללקוח (נשמר לביקורת)" style={ab("#166534")}>🔏 הקובץ החתום</button>}
             {!f.signedPath&&docNeedsSig(f)&&sigKey()&&<button onClick={async()=>{ try{ const pem=await sigEnsureUnlocked("חתימה על "+f.docType+" "+(f.docSeq||"")+" — הקלד את סיסמת החתימה"); if(!pem) return; await docPdfBlob({...f,originalAt:null}); alert("✅ נשמר מקור חתום. אפשר לשלוח שוב ללקוח את הגרסה החתומה."); }catch(e){ alert("החתימה נכשלה: "+(e.message||e)); } }} title="המסמך יצא בלי חתימה דיגיטלית — חתום ושמור מקור חתום" style={ab("#b91c1c")}>🔏 חתום עכשיו</button>}
             {f.official&&f.needsAllocation&&!f.allocationNum&&<button onClick={()=>{ const n=prompt("מספר ההקצאה שקיבלת מרשות המסים:"); if(n&&n.trim()) setFinance(fs=>fs.map(x=>x.id===f.id?{...x,allocationNum:n.trim(),allocationAddedAt:new Date().toISOString()}:x)); }} style={ab("#d97706")}>➕ מספר הקצאה</button>}
-            {t==="חשבון עסקה"&&f.status!=="שולם"&&<button onClick={()=>follow(f,"חשבונית מס/קבלה")} style={ab("#16a34a")}>✓ שולם → חשבונית מס/קבלה</button>}
-            {t==="חשבונית מס"&&f.status!=="שולם"&&<button onClick={()=>follow(f,"קבלה")} style={ab("#0891b2")}>✓ שולם → קבלה</button>}
+            {t==="חשבון עסקה"&&f.status!=="שולם"&&!fullCred&&<button onClick={()=>follow(f,"חשבונית מס/קבלה")} style={ab("#16a34a")}>✓ שולם → חשבונית מס/קבלה</button>}
+            {t==="חשבונית מס"&&f.status!=="שולם"&&!fullCred&&<button onClick={()=>follow(f,"קבלה")} style={ab("#0891b2")}>✓ שולם → קבלה</button>}
             {t==="קבלה"&&!f.refund&&!f.refundedBy&&<button onClick={()=>setDocReq({type:"קבלה",prefill:{custId:f.customerId,custName:f.customer,lockType:true,refund:true,refDocId:f.id,refText:"קבלה "+(f.invoiceNum||""),payments:[{method:((f.payments||[])[0]||{}).method||"מזומן",amount:String(-Math.abs(totalOf(f))),date:todayStr(),details:{}}],notes:"ביטול / החזר של קבלה "+(f.invoiceNum||"")+" מתאריך "+fmtDate(f.date)}})} title="למשל צ׳ק שחזר או החזר כסף" style={ab("#b91c1c")}>↩ ביטול קבלה</button>}
             {isCred&&!f.refundedBy&&<button onClick={()=>openRefund(f,finance.find(x=>String(x.id)===String(f.refDocId)))} title="תיעוד החזר כסף ללקוח" style={ab("#b91c1c")}>↩ החזר כסף</button>}
             {T.invoice&&!isCred&&!f.creditedBy&&<button onClick={()=>follow(f,"חשבונית זיכוי")} title="ביטול מלא או חלקי של המסמך" style={ab("#b91c1c")}>✕ ביטול (זיכוי)</button>}
@@ -13153,6 +13156,7 @@ function WorkerProfile({w,appointments=[],execLogs=[],finance=[],onClose,onEdit}
 
 // ─── בנר תזכורות חכם ─────────────────────────────────────────────────────
 function ReminderBanner({appointments, customers, scheduledMsgs, currentUser}){
+  const [open,setOpen]=React.useState(false);
   const [dismissed, setDismissed] = React.useState(() => {
     try{ return JSON.parse(localStorage.getItem('h360_rem_dismissed')||'{}'); }catch{ return {}; }
   });
@@ -13194,14 +13198,15 @@ function ReminderBanner({appointments, customers, scheduledMsgs, currentUser}){
         </div>
         <button onClick={()=>pending.forEach(a=>dismiss(a.id))} style={{background:"rgba(255,255,255,0.15)",border:"none",borderRadius:8,padding:"5px 10px",color:"#fff",fontSize:12,cursor:"pointer",flexShrink:0}}>✕ סגור</button>
       </div>
-      <div style={{marginTop:12,display:"flex",flexDirection:"column",gap:8}}>
+      {!open&&<button type="button" onClick={()=>setOpen(true)} style={{marginTop:8,background:"rgba(255,255,255,0.15)",border:"none",borderRadius:8,padding:"6px 12px",color:"#fff",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>הצג ושלח ▼</button>}
+      {open&&<div style={{marginTop:12,display:"flex",flexDirection:"column",gap:8}}>
         {pending.map(appt=>{
           const cust = customers.find(c=>c.id===appt.customerId||c.name===appt.customerName)||{};
           const phone = (cust.phone||'').replace(/[^0-9]/g,'').replace(/^0/,'972');
           const isToday = appt.date===today;
           const timeLabel = isAllDay(appt) ? ' · במהלך היום' : appt.timeFrom ? ` · ${appt.timeFrom}` : appt.time ? ` · ${appt.time}` : '';
           const txt = encodeURIComponent(
-            `שלום ${appt.customerName} 👋\n\n` +
+            `שלום ${cust.contactName||appt.contactName||appt.customerName} 👋\n\n` +
             (isToday
               ? `תזכורת: היום${timeLabel} יגיע המדביר${appt.workerName?` ${appt.workerName}`:''}` + (appt.address?` לטיפול ב${appt.address}`:'') + ` בנושא *${appt.pestType||'הדברה'}*.`
               : `תזכורת: מחר${timeLabel} יגיע המדביר${appt.workerName?` ${appt.workerName}`:''}` + (appt.address?` לטיפול ב${appt.address}`:'') + ` בנושא *${appt.pestType||'הדברה'}*.`) +
@@ -13229,7 +13234,7 @@ function ReminderBanner({appointments, customers, scheduledMsgs, currentUser}){
             </div>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -15011,7 +15016,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "274";
+const APP_BUILD = "275";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15610,7 +15615,7 @@ function App(){
         {/* Content */}
         <div style={{padding:isMobile?"12px 12px 20px":"24px",width:"100%",overflowX:"hidden",boxSizing:"border-box"}}>
               <PushPrompt/>
-              <ReminderBanner appointments={jobAppointments} customers={customers} scheduledMsgs={activeScheduledMsgs} currentUser={user}/>
+              {(tab==="calendar"||tab==="dashboard")&&<ReminderBanner appointments={jobAppointments} customers={customers} scheduledMsgs={activeScheduledMsgs} currentUser={user}/>}
               {tab==="fieldview"&&<GcalBanner/>}
               {tab==="fieldview"&&<WorkerFieldView currentUser={user} workers={activeWorkers} appointments={calAppointments} setAppointments={setApptsCal} customers={customers} execLogs={execLogs} setExecLogs={setExecLogs} finance={activeFinance} onOpenAppt={(a,mode)=>{setOpenReq({id:a.id,mode:mode||"",n:Date.now()});setTab("calendar");}} onQuickAdd={()=>{setOpenReq({quick:true,n:Date.now()});setTab("calendar");}}/>}
               {tab==="settings"&&<SettingsPage isAdmin={user.role==="מנהל"} onReset={resetAllData} workers={activeWorkers} appointments={appointments} setAppointments={setAppointments} currentUser={user}/>}
