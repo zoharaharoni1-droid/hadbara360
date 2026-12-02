@@ -1902,6 +1902,11 @@ async function htmlPdfBlob(innerHtml,opts){
     const lines=[]; const tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT); const rg=document.createRange();
     for(let n=tw.nextNode();n;n=tw.nextNode()){ if(!n.nodeValue.trim()) continue; rg.selectNodeContents(n);
       for(const r of rg.getClientRects()){ if(!(r.height>0)) continue; const t=r.top-top0, b=r.bottom-top0; lines.push([t+0.5,b-0.5]); cuts.add(Math.round(b)+1); cuts.add(Math.floor(t)-1); } }
+    // מסגרות (תיבות עם קו מסביב) — כשתיבה נחתכת בין עמודים, סוגרים אותה בקו בתחתית העמוד ופותחים בקו בראש העמוד הבא
+    const left0=root.getBoundingClientRect().left; const boxes=[];
+    root.querySelectorAll('div,section,table,fieldset').forEach(el=>{ const cs=getComputedStyle(el); const bw=k=>parseFloat(cs["border"+k+"Width"])||0;
+      if(!(bw("Left")>0&&bw("Right")>0&&bw("Top")>0&&bw("Bottom")>0)) return; const r=el.getBoundingClientRect(); if(!(r.height>40)) return;
+      boxes.push({t:r.top-top0,b:r.bottom-top0,l:r.left-left0,r:r.right-left0,w:Math.max(1,bw("Bottom")),c:cs.borderBottomColor||"#ccc",tc:cs.borderTopColor||cs.borderBottomColor||"#ccc"}); });
     const sorted=[...cuts].filter(c=>c>0&&c<=H).sort((a,b)=>a-b);
     const inLine=c=>lines.some(([t,b])=>c>t&&c<b);
     const okCut=c=>!inLine(c)&&!atoms.some(([t,b])=>c>t&&c<b);
@@ -1922,6 +1927,8 @@ async function htmlPdfBlob(innerHtml,opts){
       else { const lo=y+avail*0.35, hi=y+avail; let c=valid.filter(c=>c>lo&&c<=hi); if(!c.length) c=lineSafe.filter(c=>c>y+avail*0.1&&c<=hi); if(!c.length) c=sorted.filter(c=>c>lo&&c<=hi); end=c.length?c[c.length-1]:hi; }
       const sliceH=end-y; const pc=document.createElement('canvas'); pc.width=W*SC; pc.height=sliceH*SC;
       const px=pc.getContext('2d'); px.fillStyle="#fff"; px.fillRect(0,0,pc.width,pc.height); px.drawImage(full,0,y*SC,W*SC,sliceH*SC,0,0,W*SC,sliceH*SC);
+      boxes.forEach(bx=>{ if(end<H&&bx.t<end-2&&bx.b>end+2){ px.fillStyle=bx.c; px.fillRect(bx.l*SC,(sliceH-bx.w)*SC,(bx.r-bx.l)*SC,bx.w*SC); }
+        if(y>0&&bx.t<y-2&&bx.b>y+2){ px.fillStyle=bx.tc; px.fillRect(bx.l*SC,0,(bx.r-bx.l)*SC,bx.w*SC); } });
       if(page>0) pdf.addPage();
       pdf.addImage(pc.toDataURL('image/jpeg',0.92),'JPEG',0,(page>0?TOPP:0)*210/W,210,sliceH*210/W);
       page++; y=end;
@@ -15167,7 +15174,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "284";
+const APP_BUILD = "285";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
