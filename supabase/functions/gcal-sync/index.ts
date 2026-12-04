@@ -114,7 +114,8 @@ async function syncOne(cfg, rows, status) {
     const phone = phoneIn(text);
     const twin = rows.find(a => !a.deleted && !a.gcalUid && a.date === s.date && ((phone && String(a.phone || "").replace(/\D/g, "").endsWith(phone.slice(-9))) || (e.summary && a.customerName && String(e.summary).includes(a.customerName))));
     if (twin) { ups.push({ ...twin, gcalUid: iid, gcalSig: sig }); updated++; continue; } // (לא משנים updatedAt — הרישום נשאר "של המשתמש")
-    const common = { ...base, id: idBase++, workerId: cfg.workerId || null, workerName: cfg.workerName || "", status: "ממתין", gcalUid: iid, source: "google" };
+    const past = s.date < todayIL();
+    const common = { ...base, id: idBase++, workerId: cfg.workerId || null, workerName: cfg.workerName || "", status: past ? "בוצע" : "ממתין", gcalUid: iid, source: "google", ...(past ? { gcalPast: true } : {}) };
     if (cfg.kind === "personal") ups.push({ ...common, kind: "personal", title, customerName: "📌 " + title, pestType: "משימה אישית", price: 0, address: e.loc || "", customerId: null, blockDay: false, notes: text });
     else ups.push({ ...common, kind: "free", freeText: text, rawMsg: text, customerName: title, customerId: null, phone, address: e.loc || "", pestType: "", pests: [], price: 0, notes: "", executionLog: null, needsParse: true });
     added++;
@@ -196,7 +197,8 @@ Deno.serve(async (req) => {
       return J({ ...r, list: publicCfg(cfg, st) });
     }
     if (action === "update") {
-      cfg.calendars = cfg.calendars.map(c => c.id === body.id ? { ...c, ...(body.patch && typeof body.patch === "object" ? Object.fromEntries(Object.entries(body.patch).filter(([k]) => ["paused", "syncDeletes", "workerId", "workerName", "kind", "label"].includes(k))) : {}) } : c);
+      const okPatch = (k, v) => ["paused", "syncDeletes", "workerId", "workerName", "kind", "label", "from"].includes(k) && (k !== "from" || /^\d{4}-\d{2}-\d{2}$/.test(String(v)));
+      cfg.calendars = cfg.calendars.map(c => c.id === body.id ? { ...c, ...(body.patch && typeof body.patch === "object" ? Object.fromEntries(Object.entries(body.patch).filter(([k, v]) => okPatch(k, v))) : {}) } : c);
       await writeJson("gcal/config.json", cfg); const st = await readJson("gcal/status.json", {}); return J({ ok: true, list: publicCfg(cfg, st) });
     }
     if (action === "disconnect") {

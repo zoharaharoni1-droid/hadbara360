@@ -8208,6 +8208,7 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
     <FieldCard title="פרטי לקוח">
 
       {dupCand&&<button type="button" onClick={()=>{ pickExisting(dupCand); showToast("✓ נבחר הלקוח הקיים — השמירה תעדכן אותו"); }} style={{display:"block",width:"100%",textAlign:"right",fontFamily:"inherit",cursor:"pointer",fontSize:13,color:"#92400e",background:"#fffbeb",border:"1px solid #fcd34d",borderRadius:8,padding:"8px 10px",marginBottom:10}}>⚠️ כבר יש לקוח כזה: <b>{dupCand.name}</b>{dupCand.phone?" · "+dupCand.phone:""}{dupCand.address?" · "+dupCand.address:""} — <u>לחץ כדי לבחור אותו</u> (בלי כרטיס כפול)</button>}
+      {!custOnly&&existingId==null&&<CalHits phone={f.phone} name={f.name||f.bizName||f.placeName}/>}
       {existingId!=null&&!initialCustomer&&<div style={{fontSize:12,color:"#166534",background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:8,padding:"6px 10px",marginBottom:10}}>✓ לקוח קיים — השמירה תעדכן את הכרטיס שלו (בלי כפילות) · <button type="button" onClick={()=>setExistingId(null)} style={{border:"none",background:"none",color:"#b91c1c",cursor:"pointer",fontSize:12}}>זה לקוח חדש</button></div>}
       <ClientIdentity v={{kind:isBizClient?"biz":"private",name:f.name,phone:f.phone,place:f.placeName,doc:f.bizName,taxId:f.taxId}} sharedHint={isShared?docNameShown:""} customers={customers} onPick={c=>{ pickExisting(c); showToast("✓ נבחר לקוח קיים — השמירה תעדכן אותו"); }} linked={existingId!=null}
         onChange={x=>setF(p=>({...p,clientKind:x.kind,name:x.name,phone:x.phone,placeName:x.place||"",bizName:x.doc||"",taxId:x.taxId||""}))}/>
@@ -8743,9 +8744,9 @@ function OrderHistoryModal({customers,appointments,onClose,onOpenOrder}){
     const oo=c.openOrder; const t=oo&&oo.at||"";
     const legacy=!oo&&c.pestType&&c.updatedAt&&!(lastAppt[String(c.id)]&&lastAppt[String(c.id)]>=c.updatedAt)&&(now-Date.parse(c.updatedAt))<60*864e5;
     if(oo||legacy) items.push({k:"c"+c.id,kind:"open",t:t||c.updatedAt||"",c,name:c.name,phone:c.phone,pest:(oo&&oo.pestType)||c.pestType||"",price:(oo&&oo.price)||c.lastPrice||"",addr:c.address||c.city||""}); });
-  (appointments||[]).forEach(a=>{ if(isPersonal(a)) return; items.push({k:"a"+a.id,kind:"appt",t:a.createdAt||"",id:a.id,a,name:a.customerName,pest:a.pestType||"",price:a.price||"",addr:a.address||""}); });
+  (appointments||[]).forEach(a=>{ if(isPersonal(a)) return; items.push({k:"a"+a.id,kind:"appt",t:a.createdAt||(a.date?a.date+"T00:00":""),id:a.id,a,name:a.customerName,phone:a.phone||"",pest:a.pestType||"",price:a.price||"",addr:a.address||"",txt:a.freeText||""}); });
   items.sort((x,y)=>(y.t||"").localeCompare(x.t||"")||(x.kind==="appt"&&y.kind==="appt"?y.id-x.id:0));
-  const qq=q.trim(); const list=qq?items.filter(i=>[i.name,i.phone,i.pest,i.addr].join(" ").includes(qq)):items;
+  const qq=q.trim(); const list=qq?items.filter(i=>([i.name,i.phone,i.pest,i.addr,i.txt].join(" ").includes(qq)||(qq.replace(/\D/g,"").length>=7&&String(i.phone||"").replace(/\D/g,"").includes(qq.replace(/\D/g,"").replace(/^0/,""))))):items;
   const when=t=>{ if(!t) return ""; const d=new Date(t); const hm=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); const p2=x=>String(x).padStart(2,"0"); const ld=d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate()); const t0=new Date(); const td=t0.getFullYear()+"-"+p2(t0.getMonth()+1)+"-"+p2(t0.getDate()); const ds=ld===td?"היום":fmtDate(ld); return "נשמר "+ds+" "+hm; };
   const openCount=items.filter(i=>i.kind==="open").length;
   return <Modal title="🕘 היסטוריית הזמנות" onClose={onClose} width={560}>
@@ -13226,7 +13227,7 @@ function WorkerProfile({w,appointments=[],execLogs=[],finance=[],onClose,onEdit}
   const monthDone=appts.filter(a=>a.status==="בוצע"&&String(a.date||"").startsWith(ym));
   const monthRev=monthDone.reduce((t,a)=>t+(parseFloat(a.price)||0),0);
   const docsSum=docs.filter(f=>String(f.date||"").startsWith(ym)).reduce((t,f)=>t+(parseFloat(f.total!=null?f.total:f.amount)||0),0);
-  const noLog=appts.filter(a=>a.status==="בוצע"&&!a.executionLog&&!logs.some(l=>String(l.apptId)===String(a.id)));
+  const noLog=appts.filter(a=>a.status==="בוצע"&&!a.gcalPast&&!a.executionLog&&!logs.some(l=>String(l.apptId)===String(a.id)));
   const card=(n,l,c)=><div style={{flex:"1 1 120px",background:"#fff",border:`1px solid ${CLR.border}`,borderRadius:10,padding:"10px 12px"}}><div style={{fontSize:20,fontWeight:800,color:c||CLR.primary}}>{n}</div><div style={{fontSize:12,color:CLR.muted}}>{l}</div></div>;
   const row={display:"flex",justifyContent:"space-between",gap:8,padding:"9px 10px",borderBottom:`1px solid ${CLR.border}`,fontSize:13,alignItems:"center"};
   const apRow=a=><div key={a.id} style={row}><div><b>{fmtDate(a.date)}</b> {a.time&&a.timeWindow!==ALL_DAY_TW?a.time:""} · {a.customerName}<div style={{fontSize:11,color:CLR.muted}}>{[a.pestType,a.address].filter(Boolean).join(" · ")}</div></div><span style={{fontSize:11,whiteSpace:"nowrap",color:a.status==="בוצע"?"#16a34a":"#64748b"}}>{a.status==="בוצע"?"✓ בוצע":a.status}</span></div>;
@@ -13395,7 +13396,7 @@ function Dashboard({customers,appointments,finance,workers,execLogs,maintenance=
   const done=appointments.filter(a=>a.status==="בוצע").length;
   const debts=customers.filter(c=>c.status==="חוב");
   const payNotes=execLogs.filter(l=>!l.deleted&&(l.paymentDebt||l.paymentStatus==="office"||(!l.paymentDone&&l.paymentNote)));
-  const noInvoice=appointments.filter(a=>a.status==="בוצע"&&!finance.some(f=>f.apptId===a.id));
+  const noInvoice=appointments.filter(a=>a.status==="בוצע"&&!a.gcalPast&&!finance.some(f=>f.apptId===a.id));
   const openDebt=finance.filter(f=>f.status==="חוב").reduce((s,f)=>s+f.amount,0);
   const months=[];
   for(let i=5;i>=0;i--){
@@ -15093,6 +15094,33 @@ async function gcalSyncAll(appointments,setAppointments,workers,onlyId){
 }
 // ─── 📅 גוגל יומן — סנכרון בצד השרת (רץ כל כמה דקות גם כשאף מכשיר לא פתוח) ───
 const GSYNC_FN=SUPA_URL+"/functions/v1/gcal-sync";
+// 🔎 מה היה ביומן עם הלקוח הזה (כולל היסטוריה שנכנסה מגוגל) — לפי טלפון או שם, תוך כדי הקלדה
+function calHitsFor(phone,name,appts){ const ph=String(phone||"").replace(/\D/g,"").replace(/^972/,"0"); const p9=ph.length>=9?ph.slice(-9):""; const nm=String(name||"").trim();
+  if(!p9&&nm.length<3) return []; const nmRe=nm.length>=3?new RegExp("(^|[\\s,.:\\-–/()])"+nm.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"($|[\\s,.:\\-–/()])"):null;
+  return (appts||[]).filter(a=>a&&!a.deleted&&!isPersonal(a)&&a.status!=="בוטל"&&(
+    (p9&&(String(a.phone||"").replace(/\D/g,"").endsWith(p9)||String(a.freeText||a.rawMsg||"").replace(/[\s-]/g,"").includes(p9)))||
+    (nmRe&&(nmRe.test(" "+String(a.customerName||"")+" ")||nmRe.test(" "+String(a.freeText||"").split("\n")[0]+" ")))))
+    .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))); }
+function CalHits({phone,name}){ const [open,setOpen]=useState(false); const appts=window.__h360Appts||[];
+  const hits=React.useMemo(()=>calHitsFor(phone,name,appts),[phone,name,appts.length]); if(!hits.length) return null;
+  const line=a=>{ const t=String(a.freeText||"").split("\n").map(x=>x.trim()).filter(Boolean); return [a.customerName,a.pestType,a.address].filter(Boolean).join(" · ")||t[0]||""; };
+  return <div style={{background:"#eff6ff",border:"1px solid #bfdbfe",borderRadius:8,padding:"8px 10px",marginBottom:10,fontSize:13}}>
+    <button type="button" onClick={()=>setOpen(x=>!x)} style={{all:"unset",cursor:"pointer",fontWeight:700,color:"#1e40af",display:"block",width:"100%"}}>📅 נמצא ביומן {hits.length} פעמים — אחרון {fmtDate(hits[0].date)} {open?"▲":"▼"}</button>
+    {open&&<div style={{marginTop:6,display:"flex",flexDirection:"column",gap:4,maxHeight:220,overflowY:"auto"}}>{hits.slice(0,15).map(a=><button key={a.id} type="button" onClick={()=>{ window.__h360CalOpen=a.id; window.__h360Nav&&window.__h360Nav("calendar"); }} style={{textAlign:"right",fontFamily:"inherit",cursor:"pointer",background:"#fff",border:"1px solid #dbeafe",borderRadius:6,padding:"5px 8px",fontSize:12.5}}>
+      <b>{fmtDate(a.date)}</b> {a.source==="google"?"· מגוגל ":""}· {line(a).slice(0,90)}</button>)}</div>}
+  </div>; }
+// 📅 מאיזה תאריך הסנכרון מביא אירועים מגוגל — אפשר להחזיר אחורה כדי להביא היסטוריה (לחיפוש לקוחות)
+function GcalFromRow({c,busy,onSet}){ const [v,setV]=useState(c.from||todayStr()); const y=new Date().getFullYear();
+  const pick=d=>{ setV(d); };
+  return <div style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:8,padding:"8px 10px",margin:"6px 0"}}>
+    <div style={{fontWeight:700,marginBottom:4}}>📅 מביא מגוגל מתאריך {fmtDate(c.from||todayStr())} ועד חודשיים קדימה</div>
+    <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+      <input type="date" value={v} onChange={e=>pick(e.target.value)} style={{padding:"5px 8px",borderRadius:8,border:"1px solid #cbd5e1",fontFamily:"inherit"}}/>
+      {[[y+"-01-01","מתחילת "+y],[(y-1)+"-01-01","מתחילת "+(y-1)],[(y-3)+"-01-01","3 שנים אחורה"]].map(([d,l])=><button key={d} type="button" onClick={()=>pick(d)} style={{border:"1px solid "+(v===d?CLR.primary:"#cbd5e1"),background:v===d?"#ecfdf5":"#fff",borderRadius:16,padding:"4px 10px",cursor:"pointer",fontFamily:"inherit",fontSize:12.5}}>{l}</button>)}
+      <button type="button" disabled={busy||v===(c.from||"")||!/^\d{4}-\d{2}-\d{2}$/.test(v)} onClick={()=>onSet(v)} style={{border:"none",background:CLR.primary,color:"#fff",borderRadius:8,padding:"6px 12px",fontWeight:700,cursor:"pointer",fontFamily:"inherit",opacity:(busy||v===(c.from||""))?0.5:1}}>שמור והבא</button>
+    </div>
+    <div className="h360-hint" style={{fontSize:12,color:"#64748b",marginTop:4}}>אירועים שעברו נכנסים כרישומים שכבר בוצעו — בלי תזכורות. רישום שכבר קיים באותו יום (אותו טלפון או שם) מתחבר ולא מוכפל.</div>
+  </div>; }
 async function gsync(action,extra){
   let tok=SUPA_KEY; try{ const {data}=await sb.auth.getSession(); if(data&&data.session) tok=data.session.access_token; }catch(e){}
   const r=await fetch(GSYNC_FN,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+tok,"apikey":SUPA_KEY},body:JSON.stringify({action,...(extra||{})})});
@@ -15139,6 +15167,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
         <div style={{fontWeight:800}}>{c.paused?"⏸️":prob?"⚠️":"✅"} יומן גוגל → {c.workerName||wName(c.workerId)} ({c.kind==="personal"?"משימות":"רישום מהיר"})</div>
         <div style={{color:"#475569"}}>סונכרן בהצלחה: {ago(s.lastOk)}{s.events!=null?" · "+s.events+" אירועים":""}{prob?<span style={{color:"#b91c1c"}}> · {prob}</span>:""}</div>
         {s.skippedDeletes>0&&<div style={{color:"#b45309"}}>🛡️ גוגל החזיר רשימה חשודה — לא מחקתי {s.skippedDeletes} רישומים ליתר ביטחון</div>}
+        <GcalFromRow c={c} busy={busy} onSet={v=>run(async()=>{ await gsync("update",{id:c.id,patch:{from:v}}); return gsync("sync"); },r=>{ const x=(r.calendars||[]).find(z=>z.id===c.id)||{}; return "✅ מסונכרן מ־"+fmtDate(v)+" · נוספו "+(x.added||0)+" · חוברו "+(x.updated||0); })}/>
         <label style={{display:"flex",alignItems:"center",gap:6,margin:"6px 0"}}><input type="checkbox" checked={c.syncDeletes} onChange={e=>upd(c.id,{syncDeletes:e.target.checked})}/> כשמוחקים אירוע בגוגל — להוריד אותו גם מכאן (רק רישומים שעוד לא הפכו להזמנה)</label>
         <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
           <button type="button" disabled={busy} onClick={()=>upd(c.id,{paused:!c.paused})} style={{border:"1px solid #cbd5e1",background:"#fff",borderRadius:8,padding:"5px 10px",cursor:"pointer",fontFamily:"inherit"}}>{c.paused?"▶️ חדש סנכרון":"⏸️ השהה"}</button>
@@ -15174,7 +15203,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "285";
+const APP_BUILD = "286";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15343,6 +15372,7 @@ function App(){
   },[authUser&&authUser.id, authUser&&authUser.role]);
   const isAlsoWorker=(workers||[]).some(w=>!w.deleted&&isTech(w)&&w.status==="פעיל"&&authUser&&(String(w.crmUserId)===String(authUser.id)||String(w.name||"").trim()===String(authUser.name||"").trim()));
   const [appointments,setAppointments]=useLS("appointments", []);
+  window.__h360Appts=appointments;
   const [finance,setFinance]=useLS("finance", []);
   React.useEffect(()=>{ window.__h360SetDocSigned=(id,path)=>setFinance(fs=>fs.map(f=>String(f.id)===String(id)&&!f.signedPath?{...f,signedPath:path,signedAt:new Date().toISOString()}:f)); },[]);
   React.useEffect(()=>{ window.__h360MarkDocOriginal=id=>setFinance(fs=>fs.map(f=>String(f.id)===String(id)&&!f.originalAt?{...f,originalAt:new Date().toISOString()}:f)); },[]);
