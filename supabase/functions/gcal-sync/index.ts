@@ -88,7 +88,8 @@ async function syncOne(cfg, rows, status) {
   const from = cfg.from || todayIL();
   const evs = icsExpand(icsParse(txt), from, isoOf(to));
   const pre = "g:" + cfg.id + ":";
-  const byUid = {}; rows.forEach(a => { if (a.gcalUid) byUid[a.gcalUid] = a; });
+  // לכל אירוע — הרישום החי (לא מחוק) מנצח
+  const byUid = {}; rows.forEach(a => { if (!a.gcalUid) return; const cur = byUid[a.gcalUid]; if (!cur || (cur.deleted && !a.deleted)) byUid[a.gcalUid] = a; });
   const seen = new Set(); const ups = []; let added = 0, updated = 0, removed = 0;
   let idBase = Math.max(Math.floor(Date.now() / 1000 - 1700000000) * 100, ...rows.map(a => Number(a.id) || 0)) + 1;
   for (const e of evs) {
@@ -152,10 +153,16 @@ async function runSync() {
   const cals = (cfg.calendars || []).filter(c => c.url && !c.paused);
   const st = await readJson("gcal/status.json", {});
   if (!cals.length) return { ok: true, calendars: [], none: true };
+  // 🔒 רק סנכרון אחד בכל רגע — שני סנכרונים במקביל יוצרים כפילויות
+  const lock = await readJson("gcal/lock.json", {});
+  if (lock.at && Date.now() - Date.parse(lock.at) < 120000) return { ok: true, busy: true, calendars: [] };
+  await writeJson("gcal/lock.json", { at: new Date().toISOString() });
+  try {
   const minFrom = cals.reduce((m, c) => (c.from || todayIL()) < m ? (c.from || todayIL()) : m, "9999");
-  const { data, error } = await sb.from("appointments").select("id,data").gte("data->>date", minFrom);
-  if (error) throw new Error("קריאת היומן נכשלה: " + error.message);
-  const { data: g2 } = await sb.from("appointments").select("id,data").not("data->>gcalUid", "is", null);
+  // קריאה בדפים — השרת מחזיר עד 1000 שורות בכל פעם (בלי זה, אירועים "נעלמים" ונוספים שוב בכל סנכרון)
+  const all = async (q) => { const out = []; for (let o = 0; o < 200000; o += 1000) { const { data, error } = await q().range(o, o + 999); if (error) throw new Error("קריאת היומן נכשלה: " + error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; };
+  const data = await all(() => sb.from("appointments").select("id,data").gte("data->>date", minFrom).order("id"));
+  const g2 = await all(() => sb.from("appointments").select("id,data").not("data->>gcalUid", "is", null).order("id"));
   const map = new Map(); [...(data || []), ...(g2 || [])].forEach(r => map.set(String(r.id), r.data));
   const rows = [...map.values()].filter(Boolean);
   const out = [];
@@ -166,6 +173,7 @@ async function runSync() {
   }
   await writeJson("gcal/status.json", st).catch(() => {});
   return { ok: out.every(x => x.ok), calendars: out };
+  } finally { await writeJson("gcal/lock.json", {}).catch(() => {}); }
 }
 function publicCfg(cfg, st) { return (cfg.calendars || []).map(c => ({ id: c.id, workerId: c.workerId, workerName: c.workerName, kind: c.kind, from: c.from, paused: !!c.paused, syncDeletes: c.syncDeletes !== false, label: c.label || "", status: st[c.id] || {} })); }
 async function requireUser(req) {
