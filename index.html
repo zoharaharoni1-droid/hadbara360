@@ -101,9 +101,11 @@ function loadScript(urls,cb,i){
   @keyframes h360nudge{0%,100%{transform:translateX(0);box-shadow:0 0 0 0 rgba(239,68,68,0)}10%{transform:translateX(-3px)}20%{transform:translateX(3px)}30%{transform:translateX(-3px)}40%{transform:translateX(3px);box-shadow:0 0 0 4px rgba(239,68,68,.55)}55%{transform:translateX(0);box-shadow:0 0 0 7px rgba(239,68,68,.15)}}
   .h360-nudge{animation:h360nudge 1.1s ease-in-out 4;animation-delay:.4s}
   @keyframes h360blink{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}50%{box-shadow:0 0 0 3px rgba(220,38,38,.75);background:#7f1d1d}}
-  .h360-blink{animation:h360blink 1.3s ease-in-out infinite}
+  .h360-blink{animation:h360blink 1.1s ease-in-out 4}
   @keyframes h360blinkL{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}50%{box-shadow:0 0 0 4px rgba(220,38,38,.6);background:#fee2e2}}
-  .h360-blinkL{animation:h360blinkL 1.3s ease-in-out infinite}
+  .h360-blinkL{animation:h360blinkL 1.1s ease-in-out 4}
+  @keyframes h360flash{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}50%{box-shadow:0 0 0 3px #dc2626;filter:brightness(1.08)}}
+  .h360-blink4{animation:h360flash 1s ease-in-out 4;animation-delay:.3s}
   .h360-nohints .h360-oform input::placeholder,.h360-nohints .h360-oform textarea::placeholder{color:transparent}
   .h360-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:10px;align-items:start}
   .h360-split{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
@@ -6187,7 +6189,7 @@ function useTouchDrag(onDrop){
   return {drag,ghost,cardProps,justDragged,start};
 }
 // ═══ תצוגת יומן בסגנון גוגל: ימים בעמודות זה לצד זה, שעות כלפי מטה ═══
-function TimeGrid({days:allDays,items,workers,customers=[],execLogs,finance,onOpen,onNew,tdrag,draggedId,setDraggedId,onMove,narrow,onSwipe,onDaysPinch}){
+function TimeGrid({alertIds=null,days:allDays,items,workers,customers=[],execLogs,finance,onOpen,onNew,tdrag,draggedId,setDraggedId,onMove,narrow,onSwipe,onDaysPinch}){
   const custById=React.useMemo(()=>{const m={};(customers||[]).forEach(c=>{m[String(c.id)]=c;});return m;},[customers]);
   // 🔍 צביטה עם שתי אצבעות: מגדילה/מקטינה את גובה השעות (כמו ביומן גוגל) — יותר פרטים בכל כרטיס
   const [zoom,setZoom]=useState(()=>{ try{ const z=parseFloat(localStorage.getItem("h360_calzoom")); return z>=1&&z<=3.5?z:1; }catch(e){ return 1; } });
@@ -6209,7 +6211,7 @@ function TimeGrid({days:allDays,items,workers,customers=[],execLogs,finance,onOp
   const [nowMin,setNowMin]=useState(()=>{const d=new Date();return d.getHours()*60+d.getMinutes();});
   // 🔔 תור של היום שעוד לא בוצע (כל היום / שהשעה שלו כבר הגיעה) — רועד בכל כניסה ליומן כדי שלא יישכח
   const nudge=a=>a.date===today&&a.status!=="בוצע"&&a.status!=="בוטל"&&!calIsDone(a,jobProgress(a,execLogs,finance))&&(isAllDay(a)||apptRange(a)[0]<=nowMin);
-  const nudgeCls=(cp,a)=>[cp&&cp.className,nudge(a)?"h360-nudge":""].filter(Boolean).join(" ")||undefined;
+  const nudgeCls=(cp,a)=>[cp&&cp.className,nudge(a)?"h360-nudge":"",alertIds&&alertIds.has(a.id)?"h360-blink4":""].filter(Boolean).join(" ")||undefined;
   React.useEffect(()=>{const t=setInterval(()=>{const d=new Date();setNowMin(d.getHours()*60+d.getMinutes());},60000);return()=>clearInterval(t);},[]);
   const [dropKey,setDropKey]=useState(null);
   const dkey=(tdrag&&tdrag.drag&&tdrag.drag.key)||dropKey;
@@ -6561,8 +6563,11 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
   const noWorker=a=>a.workerId==null||a.workerId===""||!workers.some(w=>String(w.id)===String(a.workerId));
   const filtered0=appointments.filter(a=>{if(currentUser.role==="מדביר")return String(a.workerId)===String(currentUser.id);if(viewWk!=="all")return String(a.workerId)===String(viewWk)||(noWorker(a)&&!isPersonal(a));return true;});
   // 🔁 ביקור אחזקה גמיש (למשל שבוע ראשון בחודש) — מופיע בכל ימי החלון עד שנשמר יומן ביצוע; אחרי זה נשאר רק ביום שבוצע
-  const filtered=React.useMemo(()=>{ const out=[...filtered0]; filtered0.forEach(a=>{ if(a.deleted||apptDone(a)) return; const w=apptWindow(a,maintenance); if(!w) return;
+  const filtered=React.useMemo(()=>{ const out=[]; filtered0.forEach(a0=>{ const w=!a0.deleted&&!apptDone(a0)&&apptWindow(a0,maintenance);
+    if(!w){ out.push(a0); return; } const a={...a0,timeWindow:ALL_DAY_TW,time:"07:00"}; out.push(a); // ביקור בחלון — "במהלך היום", לא בשעה מסוימת
     const d=new Date(w.from+"T12:00:00"); for(let i=0;i<40;i++){ const iso=isoD(d); if(iso>w.to) break; if(iso!==a.date&&d.getDay()!==6) out.push({...a,date:iso,_ghostOf:a.id}); d.setDate(d.getDate()+1); } }); return out; },[filtered0,maintenance]);
+  // מה שעוד לא טופל — מהבהב 4 פעמים בכל כניסה ליומן
+  const calAlertIds=React.useMemo(()=>new Set(buildAlerts({leads:[],appointments,user:currentUser,maintenance}).filter(x=>x.appt).map(x=>x.appt.id)),[appointments,maintenance]);
   const slotHour=t=>parseInt((t||"0").split(":")[0]);
   const atSlot=(iso,t)=>filtered.filter(a=>a.date===iso&&!isAllDay(a)&&slotHour(a.time)===slotHour(t));
   const allDayAt=iso=>filtered.filter(a=>a.date===iso&&isAllDay(a));
@@ -6643,7 +6648,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
     {/* Slot load map — for color coding */}
     {(()=>{ window._slotLoad={}; days.forEach(d=>{const iso=toISO(d);filtered.filter(a=>a.date===iso).forEach(a=>{const key=iso+"_"+slotHour(a.time);window._slotLoad[key]=(window._slotLoad[key]||0)+1;});}); return null; })()}
     {tdrag.ghost}
-    {["day","3day","week"].includes(calMode)&&<TimeGrid days={calMode==="day"?[dayDate]:calMode==="3day"?days3:days} items={filtered} workers={workers} customers={customers} execLogs={execLogs} finance={finance}
+    {["day","3day","week"].includes(calMode)&&<TimeGrid alertIds={calAlertIds} days={calMode==="day"?[dayDate]:calMode==="3day"?days3:days} items={filtered} workers={workers} customers={customers} execLogs={execLogs} finance={finance}
       onOpen={openItem} onNew={(iso,time)=>{setPrefill({date:iso,time});setNewKind("free");setShowNew(true);}} tdrag={tdrag}
       draggedId={draggedId} setDraggedId={setDraggedId} onMove={(id,iso,time)=>{const wId=viewWk!=="all"?parseInt(viewWk):null;moveAppt(id,iso,time,wId);}}
       narrow={narrow} onSwipe={d=>calMode==="3day"?shiftDay(d>0?1:-1):(d>0?goNext():goPrev())} onDaysPinch={pinchDays}/>}
@@ -6660,7 +6665,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
           </div>
           {list.length===0
             ? <div style={{padding:"10px 14px",fontSize:13,color:CLR.muted}}>אין תורים</div>
-            : list.map(a=>{const prog=jobProgress(a,execLogs,finance);const _cp=tdrag.cardProps(a,a.customerName);return <div key={a.id} {..._cp} onClick={()=>openItem(a)} style={{..._cp.style,opacity:tdrag.drag&&tdrag.drag.id===a.id?0.35:1,display:"flex",gap:12,alignItems:"center",padding:"10px 12px",margin:"6px 8px",borderRadius:10,...calCardStyle(a,prog,1.5,wColor),cursor:"pointer"}}>
+            : list.map(a=>{const prog=jobProgress(a,execLogs,finance);const _cp=tdrag.cardProps(a,a.customerName);return <div key={a.id} className={calAlertIds.has(a.id)?"h360-blink4":undefined} {..._cp} onClick={()=>openItem(a)} style={{..._cp.style,opacity:tdrag.drag&&tdrag.drag.id===a.id?0.35:1,display:"flex",gap:12,alignItems:"center",padding:"10px 12px",margin:"6px 8px",borderRadius:10,...calCardStyle(a,prog,1.5,wColor),cursor:"pointer"}}>
                 <div style={{fontWeight:800,fontSize:isAllDay(a)?11:15,color:isAllDay(a)?"#92400e":"#0f172a",minWidth:48,textAlign:"center"}}>{isAllDay(a)?"☀️ במהלך היום":(a.time||"—")}</div>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontWeight:700,fontSize:15,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{a.customerName||"ללא שם"}</div>
@@ -6684,7 +6689,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
         {days.some(d=>allDayAt(toISO(d)).length)&&<tr style={{borderBottom:`2px solid #fcd34d`,background:"#fffbeb"}}>
           <td style={{padding:"4px 6px",fontSize:10,color:"#92400e",fontWeight:700,textAlign:"right",verticalAlign:"top",borderLeft:`1px solid ${CLR.border}`}}>☀️ במהלך היום</td>
           {days.map((d,i)=>{const iso=toISO(d);return <td key={i} style={{padding:2,verticalAlign:"top",borderLeft:"1px solid "+CLR.border}}>
-            {allDayAt(iso).map(a=>{const pr=jobProgress(a,execLogs,finance);return <div key={a.id} draggable onDragStart={e=>{setDraggedId(a.id);e.dataTransfer.effectAllowed="move";}} onDragEnd={()=>{setDraggedId(null);setDropTarget(null);}} onClick={e=>{e.stopPropagation();isPersonal(a)?setEditTask(a):setDetailAppt(a);}} style={{background:pr.color+"1a",borderRadius:5,padding:"3px 5px",marginBottom:2,borderRight:`3px solid ${isPersonal(a)?PERSONAL_CLR:wColor(a.workerId)}`,fontSize:10,cursor:"pointer"}}>
+            {allDayAt(iso).map(a=>{const pr=jobProgress(a,execLogs,finance);return <div key={a.id} className={calAlertIds.has(a.id)?"h360-blink4":undefined} draggable onDragStart={e=>{setDraggedId(a.id);e.dataTransfer.effectAllowed="move";}} onDragEnd={()=>{setDraggedId(null);setDropTarget(null);}} onClick={e=>{e.stopPropagation();isPersonal(a)?setEditTask(a):setDetailAppt(a);}} style={{background:pr.color+"1a",borderRadius:5,padding:"3px 5px",marginBottom:2,borderRight:`3px solid ${isPersonal(a)?PERSONAL_CLR:wColor(a.workerId)}`,fontSize:10,cursor:"pointer"}}>
               <div style={{fontWeight:600,overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}}>{a.customerName}</div>
               <div style={{fontSize:9,color:pr.color,fontWeight:600}}>{pr.label}</div></div>;})}
           </td>;})}
@@ -6713,7 +6718,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
               onDrop={e=>{e.preventDefault();if(draggedId!=null){const wId=viewWk!=="all"?parseInt(viewWk):null;moveAppt(draggedId,iso,slot,wId);}setDraggedId(null);setDropTarget(null);}}>
               {appts.map(a=>{
                 const prog=jobProgress(a,execLogs,finance);
-                return <div key={a.id}
+                return <div key={a.id} className={calAlertIds.has(a.id)?"h360-blink4":undefined}
                 draggable
                 onDragStart={e=>{setDraggedId(a.id);e.dataTransfer.effectAllowed="move";}}
                 onDragEnd={()=>{setDraggedId(null);setDropTarget(null);}}
@@ -15259,7 +15264,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "289";
+const APP_BUILD = "290";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
