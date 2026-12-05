@@ -683,6 +683,41 @@ function calcToCrm(items,curPests,curScope){
   });
   return {pests,unknown,scope}; }
 
+// 🧮 מחיר משוער מהמחשבון לפי מה שכתוב בהזמנה. avg=true → כמות שלא נרשמה = ממוצע (לא נכתב להזמנה, רק לחישוב)
+const CALC_AVG={rodentBoxes:4,rodentTraps:3,sewers:6,rooms:3,floors:4};
+function orderCalcTab(f,pests,avg){
+  const t=calcInitialTab(); const used=[];
+  t.type=f.propertyType||"דירה"; t.rooms=parseInt(f.rooms)||CALC_AVG.rooms; t.floors=parseInt(f.floors)||CALC_AVG.floors; t.levels=parseInt(f.levels)||1;
+  if(avg&&!parseInt(f.rooms)&&t.type!=="בניין משותף") used.push(CALC_AVG.rooms+" חדרים");
+  if(t.type==="בניין משותף"){ t.yardType="included"; t.sewers=parseInt(f.sewers)||(avg?CALC_AVG.sewers:5); if(avg&&!parseInt(f.floors)) used.push(CALC_AVG.floors+" קומות"); if(avg&&!parseInt(f.sewers)) used.push(CALC_AVG.sewers+" בורות ביוב"); }
+  else if(f.hasYard){ t.yardType="included"; t.sewers=parseInt(f.sewers)||0; }
+  const REV={"תיקן אמריקאי":"am_roach","תיקן גרמני":"ger_roach","נמלים":"ants","נמלת האש":"fire_ant","פרעושים":"fleas","דג הכסף":"silverfish","צרעות":"wasps","דבורים":"bees","חרקי מזון":"indian_moth","פשפש המיטה":"bedbugs","טרמיטים":"termites","יתושים":"mosquitoes"};
+  const ids=[],cnt={},scp={}; const add=(id,n)=>{ if(!PEST_DATA.some(x=>x.id===id)) return; if(!ids.includes(id)) ids.push(id); cnt[id]=Math.max(1,n||1); };
+  (pests||[]).forEach(pn=>{ const sc=(f.scope||{})[pn]||{}; const c=sc.counts||{}; const ch=sc.chips||[];
+    if(["חולדות","עכברים","מכרסמים"].includes(pn)){ let any=false;
+      if(c.boxes){add("rodents_outdoor",c.boxes);any=true;} if(c.refill){add("rodents_refill",c.refill);any=true;} if(c.sewers){add("rodents_sewers",c.sewers);any=true;}
+      if(avg){ const out=ch.includes("חוץ / חצר")||(!ch.includes("פנים")&&t.type!=="דירה"); const inn=ch.includes("פנים")||t.type==="דירה"||c.traps||c.visits;
+        if(!c.boxes&&!c.refill&&out){ add("rodents_outdoor",CALC_AVG.rodentBoxes); any=true; used.push(CALC_AVG.rodentBoxes+" תיבות האכלה"); }
+        if(!c.sewers&&ch.includes("ביובים")){ add("rodents_sewers",CALC_AVG.sewers); any=true; used.push(CALC_AVG.sewers+" בורות ביוב"); }
+        if(inn&&!c.traps) used.push(CALC_AVG.rodentTraps+" מלכודות"); if(inn) { add("rodents_indoor",c.visits||1); any=true; } }
+      if(c.visits||c.traps||!any) add("rodents_indoor",c.visits||1); return; }
+    const id=REV[pn]; if(!id) return;
+    add(id,pn==="צרעות"||pn==="דבורים"?c.nests:pn==="חרקי מזון"?c.spots:1);
+    if(id==="am_roach"&&ch.includes("ביובים בלבד")){ scp[id]="sewers_only"; const n=c.sewers||(avg?CALC_AVG.sewers:5); cnt[id]=Math.max(1,n); if(avg&&!c.sewers) used.push(CALC_AVG.sewers+" בורות ביוב"); } });
+  if(ids.length){ t.pests=ids; t.itemCounts={...(t.itemCounts||{}),...cnt}; t.pestScopes={...(t.pestScopes||{}),...scp}; }
+  return {tab:t,used:[...new Set(used)],known:ids.length>0}; }
+function OrderCalcHint({f,pests,onPick}){
+  const r=React.useMemo(()=>{ try{ const x=orderCalcTab(f,pests,true); if(!x.known) return null; const o=computeOrderDetails({tab1:x.tab},{}); const gen=(o.items||[]).some(i=>i.isGeneralProperty||i.isBuildingBase); const used=x.used.filter(u=>gen||!/חדרים|קומות/.test(u)); return o&&o.totals&&o.totals.regular>0?{...o.totals,used,unknown:(pests||[]).filter(p=>!["חולדות","עכברים","מכרסמים","תיקן אמריקאי","תיקן גרמני","נמלים","נמלת האש","פרעושים","דג הכסף","צרעות","דבורים","חרקי מזון","פשפש המיטה","טרמיטים","יתושים"].includes(p))}:null; }catch(e){ return null; } },[JSON.stringify([f.propertyType,f.rooms,f.floors,f.levels,f.sewers,f.hasYard,f.scope,pests])]);
+  if(!r) return null; const cur=parseInt(f.price)||0;
+  const opt=(l,v,c)=><button key={l} type="button" onClick={()=>onPick(v)} style={{flex:"1 1 90px",padding:"8px 6px",borderRadius:10,border:"2px solid "+(cur===v?c:"#e2e8f0"),background:cur===v?c+"14":"#fff",cursor:"pointer",fontFamily:"inherit",textAlign:"center"}}>
+    <div style={{fontSize:11.5,color:"#64748b"}}>{l}</div><div style={{fontSize:17,fontWeight:800,color:c}}>₪{v.toLocaleString()}</div></button>;
+  return <div style={{marginTop:8,background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:12,padding:"8px 10px"}}>
+    <div style={{fontSize:12.5,fontWeight:700,color:"#334155",marginBottom:6}}>🧮 לפי המחשבון — לחץ לבחירה</div>
+    <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{opt("מחיר רגיל",r.regular,"#0f766e")}{opt("הנחה",r.discount,"#1d4ed8")}{opt("הנחה מיוחדת",r.special,"#7c3aed")}</div>
+    {r.used.length>0&&<div style={{fontSize:11.5,color:"#92400e",marginTop:6}}>חושב לפי ממוצע (לא נרשם בהזמנה): {r.used.join(" · ")}</div>}
+    {r.unknown.length>0&&<div style={{fontSize:11.5,color:"#b91c1c",marginTop:4}}>לא כולל: {r.unknown.join(", ")}</div>}
+  </div>; }
+
 // 🕘 היסטוריית שינויים בכרטיס לקוח
 function CustHistory({c,onRestore}){
   const [open,setOpen]=useState(false);
@@ -8329,23 +8364,13 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
           <input type="number" value={f.price} onChange={e=>set("price",e.target.value)} placeholder="מחיר שסוכם..." style={{flex:1,padding:"9px 12px",borderRadius:8,border:`1px solid #d1d5db`,fontSize:14,background:"#f9fafb",boxSizing:"border-box"}}/>
           <button type="button" onClick={()=>{
             if(!calcState){
-              const t=calcInitialTab();
-              t.type=f.propertyType; t.rooms=parseInt(f.rooms)||3; t.floors=parseInt(f.floors)||4;
-              if(f.propertyType==="בניין משותף"){t.yardType="included";t.sewers=5;}
-              // מה שכבר נבחר בהזמנה עובר למחשבון
-              const REV={"תיקן אמריקאי":"am_roach","תיקן גרמני":"ger_roach","נמלים":"ants","נמלת האש":"fire_ant","פרעושים":"fleas","דג הכסף":"silverfish","צרעות":"wasps","דבורים":"bees","חרקי מזון":"indian_moth","פשפש המיטה":"bedbugs","טרמיטים":"termites","יתושים":"mosquitoes"};
-              const ids=[],cnt={},scp={}; const add=(id,n)=>{ if(!PEST_DATA.some(x=>x.id===id)) return; if(!ids.includes(id)) ids.push(id); cnt[id]=Math.max(1,n||1); };
-              allPests().forEach(pn=>{ const sc=(f.scope||{})[pn]||{}; const c=sc.counts||{};
-                if(["חולדות","עכברים","מכרסמים"].includes(pn)){ let any=false; if(c.boxes){add("rodents_outdoor",c.boxes);any=true;} if(c.refill){add("rodents_refill",c.refill);any=true;} if(c.sewers){add("rodents_sewers",c.sewers);any=true;} if(c.visits||c.traps||!any) add("rodents_indoor",c.visits||1); return; }
-                const id=REV[pn]; if(!id) return;
-                add(id,pn==="צרעות"||pn==="דבורים"?c.nests:pn==="חרקי מזון"?c.spots:1);
-                if(id==="am_roach"&&(sc.chips||[]).includes("ביובים בלבד")){ scp[id]="sewers_only"; cnt[id]=Math.max(1,c.sewers||5); } });
-              if(ids.length){ t.pests=ids; t.itemCounts={...(t.itemCounts||{}),...cnt}; t.pestScopes={...(t.pestScopes||{}),...scp}; }
+              const t=orderCalcTab(f,allPests(),false).tab;
               setCalcState({tab1:t});
             }
             setShowCalc(true);
           }} style={{background:CLR.accent,color:"#fff",border:"none",borderRadius:8,padding:"0 12px",cursor:"pointer",fontSize:18}} title="מחשבון מחיר">🧮</button>
         </div>
+        {!(quote&&quote.total)&&<OrderCalcHint f={f} pests={allPests()} onPick={v=>set("price",String(v))}/>}
       </div>
       <MoreFields label="הצעת מחיר והנחיות ללקוח" filled={!!(quote&&quote.properties&&quote.properties.length)}>
       {allPests().length>0&&<button type="button" onClick={()=>setShowWAConfirm("prep")} style={{marginTop:10,border:"1px dashed #93c5fd",background:"#eff6ff",color:"#1e40af",borderRadius:8,padding:"5px 10px",cursor:"pointer",fontFamily:"inherit",fontSize:13}}>📋 שלח ללקוח הנחיות לפני / בזמן / אחרי — {allPests().join(", ")}</button>}
@@ -15203,7 +15228,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "287";
+const APP_BUILD = "288";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
