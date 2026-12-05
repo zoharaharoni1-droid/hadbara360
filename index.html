@@ -100,6 +100,10 @@ function loadScript(urls,cb,i){
   .h360-nohints textarea::placeholder{color:transparent!important}
   @keyframes h360nudge{0%,100%{transform:translateX(0);box-shadow:0 0 0 0 rgba(239,68,68,0)}10%{transform:translateX(-3px)}20%{transform:translateX(3px)}30%{transform:translateX(-3px)}40%{transform:translateX(3px);box-shadow:0 0 0 4px rgba(239,68,68,.55)}55%{transform:translateX(0);box-shadow:0 0 0 7px rgba(239,68,68,.15)}}
   .h360-nudge{animation:h360nudge 1.1s ease-in-out 4;animation-delay:.4s}
+  @keyframes h360blink{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}50%{box-shadow:0 0 0 3px rgba(220,38,38,.75);background:#7f1d1d}}
+  .h360-blink{animation:h360blink 1.3s ease-in-out infinite}
+  @keyframes h360blinkL{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}50%{box-shadow:0 0 0 4px rgba(220,38,38,.6);background:#fee2e2}}
+  .h360-blinkL{animation:h360blinkL 1.3s ease-in-out infinite}
   .h360-nohints .h360-oform input::placeholder,.h360-nohints .h360-oform textarea::placeholder{color:transparent}
   .h360-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:10px;align-items:start}
   .h360-split{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
@@ -717,6 +721,30 @@ function OrderCalcHint({f,pests,onPick}){
     {r.used.length>0&&<div style={{fontSize:11.5,color:"#92400e",marginTop:6}}>חושב לפי ממוצע (לא נרשם בהזמנה): {r.used.join(" · ")}</div>}
     {r.unknown.length>0&&<div style={{fontSize:11.5,color:"#b91c1c",marginTop:4}}>לא כולל: {r.unknown.join(", ")}</div>}
   </div>; }
+
+// 🔔 התראות פתוחות — מה שעוד לא טופל (מהבהב עד שמטפלים)
+const apptDone=a=>!!a&&(a.status==="בוצע"||a.status==="בוטל"||!!a.executionLog);
+// חלון הביקור של תור אחזקה (שבוע ראשון בחודש וכו') — מהתור עצמו, ואם אין בו — מהגדרת האחזקה
+function apptWindow(a,maintenance){ if(!a) return null; if(a.flexFrom&&a.flexTo) return {from:a.flexFrom,to:a.flexTo};
+  if(a.maintenanceId==null||!a.date) return null; const m=(maintenance||[]).find(x=>String(x.id)===String(a.maintenanceId)); if(!m||!m.visitWindow||m.visitWindow==="day") return null;
+  try{ const w=maintVisitWindows({...m,startDate:m.startDate&&m.startDate<=a.date?m.startDate:a.date},a.date,a.date).find(x=>x.from<=a.date&&a.date<=x.to); return w&&w.from!==w.to?{from:w.from,to:w.to}:null; }catch(e){ return null; } }
+function buildAlerts({leads,appointments,user,maintenance}){ const today=todayStr(); const out=[]; const isW=user&&user.role==="מדביר";
+  const lim=new Date(); lim.setDate(lim.getDate()-14); const limIso=isoD(lim);
+  if(!isW) (leads||[]).filter(l=>l.status==="חדש").forEach(l=>out.push({key:"lead:"+l.id,tab:"leads",icon:"🌐",title:"ליד שלא טופל: "+(l.name||l.phone||"ללא שם"),sub:[l.pest,l.city,l.created_at?fmtDate(String(l.created_at).slice(0,10)):""].filter(Boolean).join(" · "),since:String(l.created_at||"").slice(0,10),lead:l}));
+  (appointments||[]).filter(a=>a&&!a.deleted&&!isPersonal(a)&&a.kind!=="free"&&!a.gcalPast&&!apptDone(a)&&(!isW||String(a.workerId)===String(user.id))).forEach(a=>{
+    if(a.maintenanceId!=null){ const w=apptWindow(a,maintenance)||{}; const from=w.from||a.date, to=w.to||a.date; if(from>today) return; const l60=new Date(); l60.setDate(l60.getDate()-60); if(to<isoD(l60)) return;
+      out.push({key:"maint:"+a.id,tab:"calendar",appt:a,icon:"🔁",title:"ביקור אחזקה בלי יומן ביצוע: "+(a.customerName||""),sub:(from!==to?"בין "+fmtDate(from)+" ל־"+fmtDate(to):fmtDate(from))+(to<today?" · ⚠️ עבר המועד":""),since:from,late:to<today}); return; }
+    if(a.date<today&&a.date>=limIso) out.push({key:"job:"+a.id,tab:"calendar",appt:a,icon:"📋",title:"עבודה שעברה בלי יומן ביצוע: "+(a.customerName||""),sub:fmtDate(a.date)+(a.pestType?" · "+a.pestType:""),since:a.date,late:true}); });
+  return out.sort((x,y)=>String(x.since).localeCompare(String(y.since))); }
+function AlertsModal({alerts,onGo,onClose}){
+  return <Modal title={"🔔 מה עוד לא טופל ("+alerts.length+")"} onClose={onClose} width={560}>
+    {!alerts.length?<div style={{textAlign:"center",padding:"24px 0",color:"#166534",fontWeight:700}}>✅ הכל מטופל</div>:
+    <div style={{display:"flex",flexDirection:"column",gap:8}}>
+      {alerts.map(x=><button key={x.key} type="button" onClick={()=>onGo(x)} style={{display:"flex",gap:10,alignItems:"center",textAlign:"right",padding:"10px 12px",borderRadius:12,border:"1.5px solid "+(x.late?"#fca5a5":"#fde68a"),background:x.late?"#fef2f2":"#fffbeb",cursor:"pointer",fontFamily:"inherit"}}>
+        <span style={{fontSize:22}}>{x.icon}</span><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:14.5,color:"#0f172a"}}>{x.title}</b><span style={{fontSize:12.5,color:"#64748b"}}>{x.sub}</span></span><span style={{color:"#64748b"}}>←</span></button>)}
+      <div className="h360-hint" style={{fontSize:12,color:"#64748b"}}>פריט יורד מהרשימה כשמטפלים בו: ליד — כשמשנים את הסטטוס שלו; ביקור / עבודה — כשנשמר יומן ביצוע (או מסמנים בוטל).</div>
+    </div>}
+  </Modal>; }
 
 // 🕘 היסטוריית שינויים בכרטיס לקוח
 function CustHistory({c,onRestore}){
@@ -6512,7 +6540,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
     if(data.replacesId!=null&&!existing){ newLog.replacesId=data.replacesId; newLog.replaces=data.replaces||""; }
     ensureLogCustomer(newLog,customers,setCustomers);
     setExecLogs(ls=>existing?ls.map(l=>l.id===id?newLog:l):[newLog,...ls.map(l=>newLog.replacesId!=null&&String(l.id)===String(newLog.replacesId)?{...l,replacedBy:newLog.docNum,replacedAt:new Date().toISOString()}:l)]);
-    if(logAppt) setAppointments(as=>as.map(a=>a.id===logAppt.id?{...a,status:"בוצע",executionLog:newLog,customerId:a.customerId||newLog.customerId||null,
+    if(logAppt) setAppointments(as=>as.map(a=>a.id===logAppt.id?{...a,status:"בוצע",executionLog:newLog,...((a.flexFrom||apptWindow(a,maintenance))&&newLog.date?{date:newLog.date}:{}),customerId:a.customerId||newLog.customerId||null,
       address:String(a.address||"").trim()?a.address:(newLog.address||a.address),phone:a.phone||newLog.phone||a.phone,contactName:a.contactName||newLog.contactName||a.contactName}:a));
     return newLog;
   };
@@ -6531,7 +6559,10 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
   const wColor=wid=>{const w=workers.find(x=>x.id===wid);return w?.color||CLR.primary;};
   const sBg={"ממתין":"#fef9c3","בוצע":"#dcfce7","בדרך":"#dbeafe","בוטל":"#f3f4f6"};
   const noWorker=a=>a.workerId==null||a.workerId===""||!workers.some(w=>String(w.id)===String(a.workerId));
-  const filtered=appointments.filter(a=>{if(currentUser.role==="מדביר")return String(a.workerId)===String(currentUser.id);if(viewWk!=="all")return String(a.workerId)===String(viewWk)||(noWorker(a)&&!isPersonal(a));return true;});
+  const filtered0=appointments.filter(a=>{if(currentUser.role==="מדביר")return String(a.workerId)===String(currentUser.id);if(viewWk!=="all")return String(a.workerId)===String(viewWk)||(noWorker(a)&&!isPersonal(a));return true;});
+  // 🔁 ביקור אחזקה גמיש (למשל שבוע ראשון בחודש) — מופיע בכל ימי החלון עד שנשמר יומן ביצוע; אחרי זה נשאר רק ביום שבוצע
+  const filtered=React.useMemo(()=>{ const out=[...filtered0]; filtered0.forEach(a=>{ if(a.deleted||apptDone(a)) return; const w=apptWindow(a,maintenance); if(!w) return;
+    const d=new Date(w.from+"T12:00:00"); for(let i=0;i<40;i++){ const iso=isoD(d); if(iso>w.to) break; if(iso!==a.date&&d.getDay()!==6) out.push({...a,date:iso,_ghostOf:a.id}); d.setDate(d.getDate()+1); } }); return out; },[filtered0,maintenance]);
   const slotHour=t=>parseInt((t||"0").split(":")[0]);
   const atSlot=(iso,t)=>filtered.filter(a=>a.date===iso&&!isAllDay(a)&&slotHour(a.time)===slotHour(t));
   const allDayAt=iso=>filtered.filter(a=>a.date===iso&&isAllDay(a));
@@ -15228,7 +15259,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "288";
+const APP_BUILD = "289";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15326,7 +15357,7 @@ function App(){
   // שמור tab בכל שינוי
   React.useEffect(()=>{try{localStorage.setItem("h360_last_tab",tab)}catch(e){}},[tab]);
   const [openReq,setOpenReq]=useState(null); // פתיחת תור ישירות מ"המשימות שלי"
-  const [showSearch,setShowSearch]=useState(false);
+  const [showSearch,setShowSearch]=useState(false); const [showAlerts,setShowAlerts]=useState(false);
   const [isMobile,setIsMobile]=React.useState(()=>window.innerWidth<900);
   // 🧑‍🔧 מצב שטח בתפריט הטלפון — רק הקיצורים שבחרת; "הכל" — כל התפריט
   const [navMode,setNavModeS]=useState(()=>{ try{ return localStorage.getItem("h360_navmode")||"field"; }catch(_){ return "field"; } });
@@ -15412,6 +15443,9 @@ function App(){
 
   const [notes,setNotes]=useLS("notes", []);
   const [maintenance,setMaintenance]=useLS("maintenance", []);
+  const alerts=React.useMemo(()=>buildAlerts({leads,appointments,user,maintenance}),[leads,appointments,maintenance,user&&user.id,user&&user.role]);
+  const alertByTab=React.useMemo(()=>{ const m={}; alerts.forEach(a=>{ m[a.tab]=(m[a.tab]||0)+1; if(a.key.startsWith("maint:")) m.maintenance=(m.maintenance||0)+1; }); return m; },[alerts]);
+  const goAlert=x=>{ setShowAlerts(false); if(x.appt){ window.__h360CalOpen=x.appt.id; } setTab(x.tab); try{window.scrollTo(0,0);}catch(e){} };
   // כל מקום שנכנס לאחזקה / תיק הדברה — נכנס גם ל"לקוחות" (ומקושר אליו), כדי שיימצא בחיפוש וביומן ביצוע
   React.useEffect(()=>{ const t=setTimeout(()=>{ try{
     const norm=v=>String(v||"").replace(/["'״׳]/g,"").replace(/\s+/g," ").trim(); const dig=v=>String(v||"").replace(/\D/g,"");
@@ -15659,6 +15693,7 @@ function App(){
 
   return(
     <div style={{direction:"rtl",fontFamily:"'Inter','Segoe UI',system-ui,sans-serif",minHeight:"100vh",background:"#f8fafc"}}>
+      {showAlerts&&<AlertsModal alerts={alerts} onGo={goAlert} onClose={()=>setShowAlerts(false)}/>}
       {showSearch&&<GlobalSearch customers={customers} appointments={jobAppointments} finance={finance} execLogs={execLogs} notes={notes} workers={activeWorkers} maintenance={maintenance} projects={projects} onNavigate={t=>setTab(t)} onClose={()=>setShowSearch(false)}/>}
 
       {/* ── SIDEBAR (desktop only) ── */}
@@ -15683,10 +15718,11 @@ function App(){
             <div key={group.lbl} style={{marginBottom:16}}>
               <div style={{fontSize:"9.5px",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.9px",color:"#475569",padding:"0 10px",marginBottom:4}}>{group.lbl}</div>
               {group.items.filter(t=>(!t.workerOnly||user.role==="מדביר"||isAlsoWorker)&&!!permOf(authUser,t.id)).map(t=>(
-                <button key={t.id} onClick={()=>setTab(t.id)} style={{display:"flex",alignItems:"center",gap:9,padding:"8px 10px",borderRadius:8,cursor:"pointer",color:tab===t.id?"#fff":"#94a3b8",fontSize:13,fontWeight:tab===t.id?600:500,border:"none",background:tab===t.id?"#16a34a":"transparent",width:"100%",textAlign:"right",marginBottom:1,fontFamily:"inherit",transition:"all 0.15s"}}
+                <button key={t.id} className={alertByTab[t.id]?"h360-blink":""} onClick={()=>setTab(t.id)} style={{display:"flex",alignItems:"center",gap:9,padding:"8px 10px",borderRadius:8,cursor:"pointer",color:tab===t.id?"#fff":"#94a3b8",fontSize:13,fontWeight:tab===t.id?600:500,border:"none",background:tab===t.id?"#16a34a":"transparent",width:"100%",textAlign:"right",marginBottom:1,fontFamily:"inherit",transition:"all 0.15s"}}
                   onMouseEnter={e=>{if(tab!==t.id){e.currentTarget.style.background="#1e293b";e.currentTarget.style.color="#cbd5e1";}}}
                   onMouseLeave={e=>{if(tab!==t.id){e.currentTarget.style.background="transparent";e.currentTarget.style.color="#94a3b8";}}}>
                   <span style={{fontSize:14,width:18,textAlign:"center",flexShrink:0}}>{t.icon}</span>{t.name}
+                  {alertByTab[t.id]?<span style={{marginRight:"auto",background:"#dc2626",color:"#fff",borderRadius:10,padding:"0 7px",fontSize:11.5,fontWeight:800}}>{alertByTab[t.id]}</span>:null}
                 </button>
               ))}
             </div>
@@ -15730,6 +15766,7 @@ function App(){
             מסונכרן
           </div>
           <HintsBtn style={{padding:"6px 10px"}}/>
+          <button onClick={()=>setShowAlerts(true)} className={alerts.length?"h360-blinkL":""} style={{display:"flex",alignItems:"center",gap:5,padding:"6px 12px",borderRadius:8,fontSize:12.5,fontWeight:700,cursor:"pointer",border:"1px solid "+(alerts.length?"#fca5a5":"#e2e8f0"),background:alerts.length?"#fef2f2":"#f8fafc",color:alerts.length?"#b91c1c":"#64748b",fontFamily:"inherit"}}>🔔 התראות{alerts.length?" ("+alerts.length+")":""}</button>
           <button onClick={()=>setShowSearch(true)} style={{display:"flex",alignItems:"center",gap:5,padding:"6px 12px",borderRadius:8,fontSize:12.5,fontWeight:600,cursor:"pointer",border:"1px solid #e2e8f0",background:"#f8fafc",color:"#64748b",fontFamily:"inherit"}}>🔍 חיפוש</button>
           <button onClick={exportBackup} style={{display:"flex",alignItems:"center",gap:5,padding:"6px 12px",borderRadius:8,fontSize:12.5,fontWeight:600,cursor:"pointer",border:"1px solid #e2e8f0",background:"#f8fafc",color:"#64748b",fontFamily:"inherit"}}>💾 גיבוי</button>
           <button onClick={importBackup} style={{display:"flex",alignItems:"center",gap:5,padding:"6px 12px",borderRadius:8,fontSize:12.5,fontWeight:600,cursor:"pointer",border:"1px solid #e2e8f0",background:"#f8fafc",color:"#64748b",fontFamily:"inherit"}}>📂 שחזר</button>
@@ -15740,7 +15777,7 @@ function App(){
         {isMobile&&<div style={{height:52,background:"#fff",display:"flex",alignItems:"center",padding:"0 14px",gap:10,position:"sticky",top:0,zIndex:200,borderBottom:"1px solid #e2e8f0",boxShadow:"0 2px 8px rgba(15,23,42,0.06)"}}>
           {canBack&&<button aria-label="חזור" title="חזור למסך הקודם" onClick={()=>goBack()} style={{background:"#f1f5f9",border:"none",cursor:"pointer",padding:"6px 10px",borderRadius:8,fontSize:18,fontWeight:800,color:"#0f172a",flexShrink:0,fontFamily:"inherit"}}>→</button>}
           {/* Hamburger — RIGHT side (first in RTL) */}
-          <button onClick={()=>setDrawerOpen(true)} style={{background:"#f1f5f9",border:"none",cursor:"pointer",padding:"8px",borderRadius:8,display:"flex",flexDirection:"column",gap:4,flexShrink:0}}>
+          <button onClick={()=>setDrawerOpen(true)} className={alerts.length?"h360-blinkL":""} style={{background:"#f1f5f9",border:"none",cursor:"pointer",padding:"8px",borderRadius:8,display:"flex",flexDirection:"column",gap:4,flexShrink:0}}>
             <span style={{display:"block",width:20,height:2,background:"#0f172a",borderRadius:2}}/>
             <span style={{display:"block",width:20,height:2,background:"#0f172a",borderRadius:2}}/>
             <span style={{display:"block",width:20,height:2,background:"#0f172a",borderRadius:2}}/>
@@ -15750,6 +15787,7 @@ function App(){
             <img src="logo.png" alt="הדברה 360" style={{height:32,width:"auto",display:"block",flexShrink:0}}/>
           </div>
           <HintsBtn/>
+          {alerts.length>0&&<button aria-label="התראות" title="מה עוד לא טופל" className="h360-blinkL" onClick={()=>setShowAlerts(true)} style={{position:"relative",background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:8,padding:"6px 8px",cursor:"pointer",fontSize:15,flexShrink:0}}>🔔<span style={{position:"absolute",top:-6,left:-6,background:"#dc2626",color:"#fff",borderRadius:10,minWidth:18,height:18,fontSize:11,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 4px"}}>{alerts.length}</span></button>}
           {/* קיצור דרך ליומן */}
           {permOf(authUser,"calendar")&&<button aria-label="יומן" title="יומן עבודה" onClick={()=>{setTab("calendar");try{window.scrollTo(0,0);}catch(_){}}} style={{background:tab==="calendar"?"#e0f2fe":"#f1f5f9",border:tab==="calendar"?"1px solid #7dd3fc":"1px solid transparent",borderRadius:8,padding:"6px 7px",cursor:"pointer",fontSize:15,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>📅</button>}
           {/* Refresh data — בלי לטעון מחדש את הדף, לא מאבדים טפסים פתוחים */}
@@ -15787,10 +15825,11 @@ function App(){
                 const vis=t=>(!t.workerOnly||user.role==="מדביר"||isAlsoWorker)&&!!permOf(authUser,t.id);
                 const allItems=groups.flatMap(g=>g.items).filter(vis);
                 const chosen=(navFieldIds||[]).map(id=>allItems.find(t=>t.id===id)).filter(Boolean);
-                const navBtn=(t,big)=><button key={t.id} onClick={()=>{setTab(t.id);setDrawerOpen(false);}}
+                const navBtn=(t,big)=><button key={t.id} className={alertByTab[t.id]?"h360-blink":""} onClick={()=>{setTab(t.id);setDrawerOpen(false);}}
                   style={{display:"flex",alignItems:"center",gap:12,padding:big?"15px 14px":"11px 12px",borderRadius:big?12:8,cursor:"pointer",color:tab===t.id?"#fff":big?"#e2e8f0":"#94a3b8",fontSize:big?17:14,fontWeight:tab===t.id||big?700:500,border:"none",background:tab===t.id?"#16a34a":big?"#1e293b":"transparent",width:"100%",textAlign:"right",marginBottom:big?8:2,fontFamily:"inherit"}}>
-                  <span style={{fontSize:big?21:16,width:big?26:20,textAlign:"center"}}>{t.icon}</span>{t.name}</button>;
+                  <span style={{fontSize:big?21:16,width:big?26:20,textAlign:"center"}}>{t.icon}</span>{t.name}{alertByTab[t.id]?<span style={{marginRight:"auto",background:"#dc2626",color:"#fff",borderRadius:10,padding:"0 8px",fontSize:12.5,fontWeight:800}}>{alertByTab[t.id]}</span>:null}</button>;
                 return <>
+                  <button type="button" className={alerts.length?"h360-blink":""} onClick={()=>{setDrawerOpen(false);setShowAlerts(true);}} style={{display:"flex",alignItems:"center",gap:12,padding:"13px 14px",borderRadius:12,cursor:"pointer",color:"#fff",fontSize:16,fontWeight:800,border:"none",background:alerts.length?"#991b1b":"#1e293b",width:"100%",textAlign:"right",marginBottom:10,fontFamily:"inherit"}}><span style={{fontSize:20}}>🔔</span>התראות{alerts.length?<span style={{marginRight:"auto",background:"#fff",color:"#991b1b",borderRadius:10,padding:"0 8px",fontSize:13}}>{alerts.length}</span>:<span style={{marginRight:"auto",fontSize:12,color:"#94a3b8"}}>הכל מטופל</span>}</button>
                   <div style={{display:"flex",background:"#1e293b",borderRadius:12,padding:3,marginBottom:12}}>
                     {[["field","🧑‍🔧 מצב שטח"],["all","🗂️ הכל"]].map(([k,l])=><button key={k} type="button" onClick={()=>setNavMode(k)} style={{flex:1,border:"none",borderRadius:10,padding:"9px 6px",fontSize:14,fontWeight:800,cursor:"pointer",fontFamily:"inherit",background:navMode===k?"#16a34a":"transparent",color:navMode===k?"#fff":"#94a3b8"}}>{l}</button>)}
                   </div>
