@@ -185,6 +185,11 @@ function navAddr(a){ return String(a||"").split(",").map(x=>x.trim()).filter(x=>
 // "קומה 3 · דירה 1 · כניסה א׳"
 function unitLine(o){ o=o||{}; const fl=o.floor&&o.floor!=="—"?(o.floor==="קרקע"?"קומת קרקע":(String(o.floor).startsWith("-")?"קומה מינוס "+String(o.floor).slice(1):"קומה "+o.floor)):""; return [fl,o.aptNum?"דירה "+o.aptNum:"",o.entrance?"כניסה "+o.entrance:""].filter(Boolean).join(" · "); }
 // מחלץ דירה/קומה מכתובת ישנה ("טייבר 21, דירה 1, גבעתיים")
+// "קומה 3 · דירה 7 · כניסה ב" → {floor:"3",aptNum:"7",entrance:"ב",rest:""} (להפרדת קומה ודירה ביומן)
+function unitParse(u){ let floor="",aptNum="",entrance=""; const rest=[]; String(u||"").split(/\s*[·,|/]\s*/).map(x=>x.trim()).filter(Boolean).forEach(x=>{ let m;
+  if(/^קומת\s*קרקע$/.test(x)) floor="קרקע"; else if((m=x.match(/^קומה\s+מינוס\s+(.+)$/))) floor="-"+m[1]; else if((m=x.match(/^קומה\s+(.+)$/))) floor=m[1]; else if((m=x.match(/^דירה\s+(.+)$/))) aptNum=m[1]; else if((m=x.match(/^כניסה\s+(.+)$/))) entrance=m[1]; else rest.push(x); });
+  return {floor,aptNum,entrance,rest:rest.join(" · ")}; }
+const unitJoin=o=>[unitLine(o),o.rest].filter(Boolean).join(" · ");
 function unitFromAddr(a){ return String(a||"").split(",").map(x=>x.trim()).filter(x=>/^(דירה|קומה|כניסה)\s/.test(x)).join(" · "); }
 // טלפון שהודבק בפורמט בינלאומי (+972 54-455-5116) → 054-455-5116
 function normILPhone(v){
@@ -905,6 +910,21 @@ const instrRen=t=>{ for(let i=0;i<4&&INSTR_RENAMED[t];i++) t=INSTR_RENAMED[t]; r
 const instrHiddenGet=()=>{ try{ return (JSON.parse(localStorage.getItem("h360_instr_hidden")||"[]")||[]).map(instrRen); }catch(e){ return []; } };
 const instrHiddenSet=a=>{ try{ localStorage.setItem("h360_instr_hidden",JSON.stringify(a)); }catch(e){} };
 // 🧠 זיכרון לפי מזיק: היומן האחרון שבו הופיע המזיק
+// 🧠 זיכרון יומן ביצוע — היומנים האחרונים עם אותו מזיק (ואם אפשר — אותו סוג מקום), והערך הנפוץ בכל שדה
+const memMode=arr=>{ const c=new Map(); arr.forEach((v,i)=>{ const k=JSON.stringify(v); const e=c.get(k)||{v,n:0,i}; e.n++; c.set(k,e); }); let b=null; c.forEach(e=>{ if(!b||e.n>b.n||(e.n===b.n&&e.i<b.i)) b=e; }); return b?b.v:null; };
+function memPlan(logs,p,ptype,date){
+  const L=(logs||[]).filter(l=>l&&!l.deleted&&!l.draft&&(l.pest||[]).includes(p)).sort((a,b)=>(String(b.date||"")+"#"+String(b.id)).localeCompare(String(a.date||"")+"#"+String(a.id)));
+  const same=ptype?L.filter(l=>String((l.place||{}).type||"")===ptype):[]; const use=(same.length?same:L).slice(0,10); if(!use.length) return {n:0};
+  const level=memMode(use.map(l=>(l.pestLevels||{})[p]).filter(Boolean));
+  const monitor=memMode(use.map(l=>(l.monitor||{})[p]).filter(a=>Array.isArray(a)&&a.length).map(a=>[...a].sort()));
+  // חומרים + אזורים — רק מיומנים באותו סוג מקום (בדירה פנלים וניקוזים, בחצר — אחרת)
+  let materials=null; if(same.length||!ptype){ const ms=use.filter(l=>(l.materials||[]).length); const key=l=>JSON.stringify((l.materials||[]).map(m=>[String(m.name||"").trim(),m.method||"",[...(m.areas||[])].sort()]).sort());
+    const k=memMode(ms.map(key)); const src=ms.find(l=>key(l)===k); if(src) materials=JSON.parse(JSON.stringify(src.materials)).map(m=>{ const o={...m}; delete o.autoAreas; return o; }); }
+  // אחריות: תאריך נשמר יחסית ("עד 1/4 בשנה שאחרי") ומחושב לפי תאריך היומן החדש
+  const rel=l=>{ const w=String((l.warrantyMode==="per"||Object.values(l.warrantyByPest||{}).some(v=>String(v||"").trim())?(l.warrantyByPest||{})[p]:l.warranty)||"").trim(); if(!w) return null;
+    if(isWarrDate(w)){ const off=parseInt(w.slice(0,4))-(parseInt(String(l.date||"").slice(0,4))||parseInt(w.slice(0,4))); return "@"+off+"@"+w.slice(5); } return w; };
+  let warranty=memMode(use.map(rel).filter(Boolean)); if(warranty&&warranty[0]==="@"){ const [,off,md]=warranty.split("@"); const y=(parseInt(String(date||"").slice(0,4))||new Date().getFullYear())+(parseInt(off)||0); warranty=y+"-"+md; }
+  return {n:use.length,same:!!same.length,level,monitor,materials,warranty}; }
 const lastLogWithPest=(logs,p,exceptId)=>{ let best=null; (logs||[]).forEach(l=>{ if(!l||l.deleted||l.draft||(exceptId!=null&&String(l.id)===String(exceptId))) return; if(!(l.pest||[]).includes(p)) return; if(!best||String(l.date||"")+String(l.id)>String(best.date||"")+String(best.id)) best=l; }); return best; };
 const isRodent = pests => /עכבר|חולד|מכרס/.test((pests||[]).join(" "));
 const isInsect = pests => (pests||[]).some(p=>(/כיני? יונים|קרציות יונים|קרציונ/.test(p)||!/עכבר|חולד|מכרס|נחש|יונ/.test(p)));
@@ -3943,15 +3963,29 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
       setF(x=>({...x,instructions:x.instructions.filter(t=>!allKnown.has(t)||relSet.has(t)||INSTR_BASE.includes(t))}));
     }
   },[matKey,pestKey,areaKey,String((f.place||{}).type||"")]);
-  // 🧠 כשבוחרים מזיק — לוקחים מהיומן האחרון עם אותו מזיק: רמת נגיעות, ממצאי ניטור וזמני יציאה (אפשר לשנות)
-  const prevPests=React.useRef(new Set(f.pest));
-  React.useEffect(()=>{ const added=f.pest.filter(p=>!prevPests.current.has(p)); prevPests.current=new Set(f.pest); if(!added.length||initialData&&initialData.id||aiR) return;
-    added.forEach(p=>{ const lg=lastLogWithPest(execLogs,p); if(!lg) return;
-      setF(x=>{ const nx={...x};
-        const lv=lg.pestLevels&&lg.pestLevels[p]; if(lv&&!(x.pestLevels||{})[p]) nx.pestLevels={...(x.pestLevels||{}),[p]:lv};
-        const mo=lg.monitor&&lg.monitor[p]; if(Array.isArray(mo)&&mo.length&&!((x.monitor||{})[p]||[]).length) nx.monitor={...(x.monitor||{}),[p]:mo};
-        if(!touched.current.reentry&&lg.reentry&&Object.values(lg.reentry).some(v=>v!==""&&v!=null)&&!Object.values(x.reentry||{}).some(v=>v!==""&&v!=null)) nx.reentry=normReentry(lg.reentry);
-        return nx; }); }); },[pestKey]);
+  // 🧠 זיכרון: יומן חדש עם מזיק (גם מההזמנה) — ממלאים לפי היומנים הקודמים עם אותו מזיק ואותו סוג מקום:
+  // רמת נגיעות וממצאי ניטור (הנפוץ), חומרים + אזורים (הנפוץ, רק כשסוג המקום זהה), אחריות (יחסית לתאריך). הכול ניתן לשינוי. הערות — לא.
+  const [memNote,setMemNote]=useState(null); const memUndo=React.useRef(null); const memDone=React.useRef(new Set());
+  const memPtype=String((f.place||{}).type||"");
+  React.useEffect(()=>{ if(initialData&&initialData.id||aiR) return; if(f.tplId||(f.tplIds||[]).length) return;
+    const todo=f.pest.filter(p=>!memDone.current.has(p+"|"+memPtype)); if(!todo.length) return;
+    todo.forEach(p=>memDone.current.add(p+"|"+memPtype));
+    const plan=todo.map(p=>({p,...memPlan(execLogs,p,memPtype,f.date)})).filter(x=>x.n);
+    if(!plan.length) return;
+    const matsOk=!f.materials.length;
+    setF(x=>{ if(!memUndo.current) memUndo.current={pestLevels:x.pestLevels,monitor:x.monitor,materials:x.materials,warranty:x.warranty,warrantyMode:x.warrantyMode,warrantyByPest:x.warrantyByPest};
+      const nx={...x}; const wm={};
+      plan.forEach(q=>{ if(q.level&&!(nx.pestLevels||{})[q.p]) nx.pestLevels={...(nx.pestLevels||{}),[q.p]:q.level};
+        if(q.monitor&&!((nx.monitor||{})[q.p]||[]).length) nx.monitor={...(nx.monitor||{}),[q.p]:q.monitor};
+        if(q.warranty) wm[q.p]=q.warranty;
+        if(matsOk&&q.materials){ const M=(nx.materials||[]).map(m=>({...m})); q.materials.forEach(m=>{ const c=M.find(z=>String(z.name||"").trim()===String(m.name||"").trim()&&(z.method||"")===(m.method||"")); if(c) c.areas=[...new Set([...(c.areas||[]),...(m.areas||[])])]; else M.push(JSON.parse(JSON.stringify(m))); }); nx.materials=M; } });
+      const noW=!String(x.warranty||"").trim()&&!x.warrantyMode&&!Object.values(x.warrantyByPest||{}).some(v=>String(v||"").trim());
+      const wv=[...new Set(Object.values(wm))];
+      if(noW&&wv.length){ if(wv.length===1&&x.pest.every(p=>wm[p])){ nx.warranty=wv[0]; nx.warrantyMode=wv[0]==="0"?"none":"all"; } else { nx.warrantyMode="per"; nx.warrantyByPest={...wm}; } }
+      return nx; });
+    setMemNote(n=>({pests:[...new Set([...((n&&n.pests)||[]),...plan.map(q=>q.p)])],n:Math.max((n&&n.n)||0,...plan.map(q=>q.n)),same:plan.some(q=>q.same),ptype:memPtype,mats:matsOk&&plan.some(q=>q.materials)}));
+  },[pestKey,memPtype]);
+  const memCancel=()=>{ const u=memUndo.current; if(u) setF(x=>({...x,...u})); memUndo.current=null; setMemNote(null); };
   // הנחיות שסימנת בעבר לאותם מזיקים — יופיעו ראשונות ברשימה
   const instrUsed=React.useMemo(()=>{ const cnt={}; const ps=new Set([...f.pest]); (execLogs||[]).filter(l=>l&&!l.deleted&&(l.pest||[]).some(p=>ps.has(p))).slice(-30).forEach(l=>(l.instructions||[]).forEach(t0=>{ const t=instrRen(t0); cnt[t]=(cnt[t]||0)+1; })); return cnt; },[pestKey,execLogs&&execLogs.length]);
   const [instrHidden,setInstrHidden]=useState(instrHiddenGet);
@@ -4062,7 +4096,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
   React.useEffect(()=>{ if(!f.exterminate||reNoLeave) return; const r2=reRaise(f.reentry,f.materials,chemRe); if(REENTRY_GROUPS.some(g=>String(r2[g.k]||"")!==String(f.reentry[g.k]||""))) setF(x=>({...x,reentry:reRaise(x.reentry,x.materials,chemRe)})); },[JSON.stringify(reMin.min),f.exterminate]);
   const toggleInstr=t=>{touched.current.instr=true;setF(x=>({...x,instructions:x.instructions.includes(t)?x.instructions.filter(y=>y!==t):[...x.instructions,t]}));};
   const [instrAdd,setInstrAdd]=useState("");
-  const [instrMore,setInstrMore]=useState(false);
+  const [instrMore,setInstrMore]=useState(false); const [instrOpen,setInstrOpen]=useState(false);
   // ✏️ עריכת נוסח הנחיה ביומן הזה. הנחיה שכתבת בעצמך — הנוסח הישן (עם הטעות) מוסתר כדי שלא יחזור
   const [instrEd,setInstrEd]=useState(null);
   const saveInstrEd=()=>{ const o=instrEd.orig, n=String(instrEd.text||"").replace(/\s+/g," ").trim(); setInstrEd(null); if(!n||n===o) return; touched.current.instr=true;
@@ -4116,6 +4150,10 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
     {(((f.tplIds||[]).length>0)||!!f.tplId||!!tplEdit)&&<div style={{display:"flex",alignItems:"center",gap:8,background:tplFocus?"#ecfdf5":"#f8fafc",border:"1px solid "+(tplFocus?"#86efac":"#e2e8f0"),borderRadius:10,padding:"6px 10px",marginBottom:10,fontSize:13}}>
       <span style={{flex:1,color:tplFocus?"#166534":"#475569",fontWeight:700}}>{tplFocus?"🔍 מוצג רק מה שבתבנית — \"+ שנה\" בכל סעיף פותח הכול":"מוצגות כל האפשרויות"}</span>
       <button type="button" onClick={()=>{ setFocusOff(v=>!v); setFx({}); }} style={{border:"none",background:"none",color:"#0369a1",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>{tplFocus?"הצג הכול":"🔍 רק מה שבתבנית"}</button></div>}
+    {memNote&&<div style={{display:"flex",alignItems:"center",gap:8,background:"#f5f3ff",border:"1.5px solid #c4b5fd",borderRadius:12,padding:"8px 12px",marginBottom:10,fontSize:13.5,color:"#4c1d95"}}>
+      <span style={{flex:1}}>🧠 מולא לפי הזיכרון: {memNote.pests.join(", ")}{memNote.same&&memNote.ptype?" ב"+memNote.ptype:""} ({memNote.n>1?memNote.n+" יומנים קודמים":"יומן קודם"}) — נגיעות, ממצאים{memNote.mats?", חומרים ואזורים":""} ואחריות. בדוק ושנה מה שצריך.</span>
+      <button type="button" onClick={memCancel} style={{border:"1px solid #c4b5fd",background:"#fff",color:"#5b21b6",borderRadius:8,padding:"5px 10px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>↩ בטל</button>
+      <button type="button" onClick={()=>setMemNote(null)} style={{border:"none",background:"none",color:"#64748b",cursor:"pointer",fontSize:14}}>✕</button></div>}
     <ExecSmartFill startClosed={!!aiR} onApply={r=>fillWithHighlight(elRef,()=>applySmart(r))} chemNames={chemNames} memory={chemMem} value={f.freeText||""} onChange={v=>set("freeText",v)}/>
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4,background:"#e2e8f0",borderRadius:12,padding:4,marginBottom:12}}>
       {[["steps","🪜 יומן ביצוע לפי שלבים"],["flat","📄 יומן ביצוע רציף"]].map(([k,l])=><button key={k} type="button" onClick={()=>setLogMode(k)} style={{padding:"9px 6px",borderRadius:9,border:"none",background:logMode===k?"#fff":"transparent",color:logMode===k?"#1e3a8a":"#475569",fontSize:14,fontWeight:logMode===k?800:600,cursor:"pointer",fontFamily:"inherit",boxShadow:logMode===k?"0 1px 3px rgba(0,0,0,0.12)":"none"}}>{l}</button>)}
@@ -4147,7 +4185,8 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
           <input list="el-streets" value={sp.street} onChange={e=>setA("street",e.target.value)} placeholder="לדוגמה: הרצל 12" autoComplete="off" style={{width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:15,boxSizing:"border-box",fontFamily:"inherit"}}/>
           <datalist id="el-streets">{elStreets.map(st=><option key={st} value={st+" "}/>)}</datalist></div>
       </G2>; })()}
-    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>{(f.place||{}).type!=="בניין משותף"&&<Inp label="קומה / דירה" value={f.unit} onChange={v=>set("unit",v)} placeholder="קומה 3 · דירה 1"/>}<Inp label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/></div>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>{(f.place||{}).type!=="בניין משותף"?(()=>{ const u=unitParse(f.unit); const setU=(k,v)=>{ v=String(v).replace(/^\s*(קומה|קומת|דירה)\s*/,""); setF(x=>({...x,unit:unitJoin({...unitParse(x.unit),[k]:v.trim()==="קרקע"&&k==="floor"?"קרקע":v})})); };
+      return <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}><Inp label="קומה" value={u.floor} onChange={v=>setU("floor",v)} placeholder="—"/><Inp label="דירה" value={u.aptNum} onChange={v=>setU("aptNum",v)} placeholder="—"/></div>; })():<div/>}<Inp label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/></div>
 
     </>)}
     {sec("service","🧾","סוג השירות",serviceLabel(f)||"לא נבחר",f.exterminate||f.services.length?"ok":"req",<div>
@@ -4270,14 +4309,15 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
             return {...x,[k]:nv,instructions:[...new Set(ins)]}; }); }}
           style={{flex:"1 1 150px",padding:"11px 10px",borderRadius:12,border:"2px solid "+(on?"#0284c7":"#cbd5e1"),background:on?"#e0f2fe":"#fff",color:on?"#0369a1":"#334155",fontSize:15,fontWeight:on?800:600,cursor:"pointer",fontFamily:"inherit"}}>{on?"✓ ":""}{l}</button>; })}
       </div>
-      <div className="h360-hint" style={{fontSize:12.5,color:"#0369a1",background:"#f0f9ff",border:"1px solid #bae6fd",borderRadius:10,padding:"7px 10px",marginBottom:8}}>לוחצים רק אם אצל הלקוח הזה יש בעלי חיים / תינוק זוחל — זה מוסיף את ההנחיה המיוחדת להם. בלי לחיצה, ההנחיה הכללית לתינוקות ובעלי חיים (גם של אורחים) כבר נמצאת ב"הנחיות כניסה ושטיפה".</div>
-      <div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:6}}>מוצגות ההנחיות שמתאימות ל{allPests.length?allPests.join(", "):"טיפול"}{hasSpray?" · ריסוס":""}{hasBait?" · תיבות/מלכודות":""}. השאר — ב"עוד הנחיות".</div>
+      {instrOpen&&<div className="h360-hint" style={{fontSize:12.5,color:"#0369a1",background:"#f0f9ff",border:"1px solid #bae6fd",borderRadius:10,padding:"7px 10px",marginBottom:8}}>לוחצים רק אם אצל הלקוח הזה יש בעלי חיים / תינוק זוחל — זה מוסיף את ההנחיה המיוחדת להם. בלי לחיצה, ההנחיה הכללית לתינוקות ובעלי חיים (גם של אורחים) כבר נמצאת ב"הנחיות כניסה ושטיפה".</div>}
+      {!instrOpen&&<div style={{fontSize:13,color:"#475569",margin:"0 0 6px"}}>{f.instructions.length?"הנחיות שייכנסו ליומן (בנוסף ל\"מהות הטיפול\"):":"אין הנחיות נוספות — \"מהות הטיפול\" כבר כוללת את ההנחיות לפי מה שעשית."}</div>}
+      {instrOpen&&<div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:6}}>מוצגות ההנחיות שמתאימות ל{allPests.length?allPests.join(", "):"טיפול"}{hasSpray?" · ריסוס":""}{hasBait?" · תיבות/מלכודות":""}. השאר — ב"עוד הנחיות".</div>}
       <div style={{display:"flex",flexDirection:"column",gap:5}}>
         {(()=>{const rel=[...new Set([...f.instructions,...instrForPests(allPests),...(rodentNow&&hasBait&&!hasSpray?INSTR_RODENT_BAIT:[]),...(hasSpray?INSTR_SPRAY:[]),...(hasBait?INSTR_TRAPS:[]),...(hasSpray&&isInsect(allPests)?[INSTR_BASE[5]]:[]),...(f.hasPets?INSTR_PETS:[]),...(f.hasBaby?INSTR_BABY:[])])].filter(t=>!((f.hasPets||f.hasBaby)&&INSTR_NO_WASH.includes(t)&&!f.instructions.includes(t)));
           const used=Object.keys(instrUsed).filter(t=>!rel.includes(t));
           const rest=[...new Set([...INSTR_BASE,...(rodentNow?INSTR_RODENT_BAIT:[])])].filter(t=>!rel.includes(t)&&!used.includes(t));
           const all=[...rel,...used].filter(t=>!instrHidden.includes(t)||f.instructions.includes(t)).sort((a,b)=>(f.instructions.includes(b)?1:0)-(f.instructions.includes(a)?1:0)||(instrUsed[b]||0)-(instrUsed[a]||0));
-          if(fOn("instr")&&f.instructions.length) return all.filter(t=>f.instructions.includes(t));
+          if(!instrOpen||fOn("instr")&&f.instructions.length) return all.filter(t=>f.instructions.includes(t));
           return instrMore?[...all,...rest.filter(t=>!instrHidden.includes(t))]:all;})().map(t=>{const on=f.instructions.includes(t);
             if(instrEd&&instrEd.orig===t) return <div key={t} style={{border:"1.5px solid #0284c7",borderRadius:10,padding:8,background:"#f0f9ff"}}>
               <textarea autoFocus value={instrEd.text} onChange={e=>setInstrEd({...instrEd,text:e.target.value})} rows={3} style={{width:"100%",boxSizing:"border-box",padding:"8px 10px",borderRadius:8,border:"1px solid #bae6fd",fontSize:14.5,fontFamily:"inherit",lineHeight:1.5}}/>
@@ -4288,12 +4328,14 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
             <button type="button" title="ערוך את הנוסח" onClick={()=>setInstrEd({orig:t,text:t})} style={{flexShrink:0,width:34,border:"1px solid #e2e8f0",background:"#fff",color:"#0369a1",borderRadius:10,cursor:"pointer",fontSize:14}}>✏️</button>
             <button type="button" title="הסתר את ההנחיה הזו (לא רלוונטית)" onClick={()=>{ const nh=[...new Set([...instrHidden,t])]; instrHiddenSet(nh); setInstrHidden(nh); touched.current.instr=true; setF(x=>({...x,instructions:x.instructions.filter(y=>y!==t)})); showToast("ההנחיה הוסתרה — אפשר להחזיר ב'הנחיות שהסתרתי'"); }} style={{flexShrink:0,width:34,border:"1px solid #e2e8f0",background:"#fff",color:"#94a3b8",borderRadius:10,cursor:"pointer",fontSize:14}}>✕</button></div>;})}
         {instrHidden.length>0&&instrMore&&<button type="button" onClick={()=>{ instrHiddenSet([]); setInstrHidden([]); showToast("ההנחיות שהסתרת חזרו"); }} style={{padding:"6px 10px",borderRadius:10,border:"none",background:"none",color:"#64748b",fontSize:13,cursor:"pointer",fontFamily:"inherit",textAlign:"right"}}>↩ הנחיות שהסתרתי ({instrHidden.length}) — החזר</button>}
-        {fOn("instr")&&f.instructions.length>0?fMore("instr","+ שנה / הוסף הנחיות"):<button type="button" onClick={()=>setInstrMore(m=>!m)} style={{padding:"7px 10px",borderRadius:10,border:"1.5px dashed #cbd5e1",background:"#fff",color:"#475569",fontSize:14,cursor:"pointer",fontFamily:"inherit"}}>{instrMore?"פחות ▲":"+ עוד הנחיות (כלליות)"}</button>}
+        {!instrOpen?<button type="button" onClick={()=>setInstrOpen(true)} style={{padding:"9px 10px",borderRadius:10,border:"1.5px dashed #86efac",background:"#fff",color:"#166534",fontSize:14.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>+ הנחיה נוספת</button>
+        :fOn("instr")&&f.instructions.length>0?fMore("instr","+ שנה / הוסף הנחיות"):<button type="button" onClick={()=>setInstrMore(m=>!m)} style={{padding:"7px 10px",borderRadius:10,border:"1.5px dashed #cbd5e1",background:"#fff",color:"#475569",fontSize:14,cursor:"pointer",fontFamily:"inherit"}}>{instrMore?"פחות ▲":"+ עוד הנחיות (כלליות)"}</button>}
+        {instrOpen&&<button type="button" onClick={()=>{ setInstrOpen(false); setInstrMore(false); }} style={{padding:"6px 10px",borderRadius:10,border:"none",background:"none",color:"#0369a1",fontSize:13.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>▲ סגור — הצג רק את מה שנבחר</button>}
       </div>
-      <div style={{display:"flex",gap:6,marginTop:8}}>
+      {instrOpen&&<div style={{display:"flex",gap:6,marginTop:8}}>
         <input value={instrAdd} onChange={e=>setInstrAdd(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&instrAdd.trim()){toggleInstr(instrAdd.trim());setInstrAdd("");}}} placeholder="הנחיה נוספת..." style={{flex:1,minWidth:0,padding:"8px 10px",borderRadius:10,border:"1px solid #bbf7d0",fontSize:14,fontFamily:"inherit"}}/>
         {instrAdd.trim()&&<button type="button" onClick={()=>{toggleInstr(instrAdd.trim());setInstrAdd("");}} style={{border:"none",background:"#16a34a",color:"#fff",borderRadius:10,padding:"0 14px",fontSize:14,fontWeight:700,cursor:"pointer"}}>הוסף</button>}
-      </div>
+      </div>}
     </div>
 
     </>)}
@@ -4387,7 +4429,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
         f.materials.filter(m=>!(m.areas||[]).length).forEach(m=>add("chem","אזורי יישום — "+m.name));
         f.materials.filter(m=>m.method==="תחנת האכלה"&&!RODENT_SPOTS.some(([k])=>m[k])&&!m.stations).forEach(m=>add("chem","איפה הנחת את הרעל (תיבות / ביוב / מחילות) — "+m.name));
         if(f.exterminate&&!REENTRY_GROUPS.some(g=>f.reentry[g.k])) add("reentry","זמן מחוץ למקום");
-        if(!f.instructions.length) add("instr","הנחיות ללקוח");
+        if(!f.instructions.length&&!(f.terms||[]).length) add("instr","הנחיות ללקוח");
         if(!String(f.notes||"").trim()) add("notes","הערות / תיאור הטיפול");
         if(!String(f.agreedPrice||"").trim()) add("pay","מחיר שסוכם");
         if(f.paymentStatus==="paid"&&!f.paymentMethod) add("pay","איך שולם");
@@ -4510,65 +4552,13 @@ function ExecLogPreview({data:rawData,onBack,onFix,onApprove,saved,phone,approve
       cust={{name:log.clientName||"",contactName:log.contactName||"",phone:phone||log.phone||"",taxId:log.taxId||"",address:log.address||""}} onClose={()=>setPayReq(false)}/>}
     {docReq&&<DocModal type={docReq.type} prefill={docReq.prefill} customers={customers} setCustomers={setCustomers} appointments={appointments} finance={finance} onClose={()=>setDocReq(null)} onSave={rec=>{ const sv=onSaveDoc(rec); setLocalDoc(sv||rec); }}/>}
     <div style={{background:"#fff",color:"#111",borderRadius:12,padding:narrow?"14px 12px":"28px 32px",fontFamily:"Arial,sans-serif",direction:"rtl",lineHeight:1.7}}>
-      <div style={{display:"flex",justifyContent:"space-between",borderBottom:"2px solid #1a5c3a",paddingBottom:14,marginBottom:18}}>
-        <div><img src="logo.png" alt={COMPANY.name} style={{height:52,width:"auto",display:"block"}}/>{COMPANY.licensePrefix&&<div style={{fontSize:11,color:"#555"}}>{COMPANY.licensePrefix}</div>}</div>
-        <div style={{textAlign:"left"}}><div style={{fontWeight:700,color:"#1a5c3a",fontSize:16}}>{data.exterminate===false?"יומן ביצוע שירות":"יומן ביצוע הדברה"}</div><div style={{fontSize:12,color:"#555"}}>מס׳ {docNum}</div><div style={{fontSize:12,color:"#555"}}>תאריך: {fmtDate(data.date)}</div></div>
-      </div>
-      {(()=>{const row={background:"#f0f9f4",borderRadius:8,padding:"8px 14px",marginBottom:8,display:"flex",flexWrap:"wrap",alignItems:"baseline",columnGap:16,rowGap:2,fontSize:13};
-        const ttl={fontWeight:700,color:"#1a5c3a"};
-        return <div style={{marginBottom:14}}>
-          <div style={row}><span style={ttl}>👤 לקוח:</span><span>{data.clientName}</span>{data.contactName&&<span>איש קשר: {data.contactName}</span>}{data.address&&<span>📍 {data.address}{data.unit?" ("+data.unit+")":""}</span>}{((data.place&&data.place.type)||data.structureType)&&<span>🏠 {(data.place&&data.place.type)||data.structureType}</span>}</div>
-          <div style={row}><span style={ttl}>🧑‍🔧 מדביר:</span><span>{data.worker.name}</span>{data.worker.license&&<span>רישיון {data.worker.license}</span>}</div>
-        </div>;})()}
-      <div style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:8,padding:"10px 14px",marginBottom:14}}>
-        <div style={{fontWeight:700,fontSize:14,marginBottom:6}}>🔬 פרטי הטיפול</div>
-        {(data.scope||[]).length>0&&<div style={{fontSize:13,marginBottom:4}}><b>המקום המטופל:</b> {data.scope.join(" · ")}</div>}
-        <div style={{display:"flex",gap:20,flexWrap:"wrap",fontSize:13}}>
-          {(data.services||[]).length>0&&<span style={{width:"100%"}}><b>השירות שבוצע:</b> {serviceLabel(data)}</span>}
-          {(data.pest||[]).length>0&&<span><b>מזיקים:</b> {pestsWithLevels(data)}</span>}
-          {warrShort(data)&&<span><b>אחריות:</b> {warrShort(data)}</span>}
-        </div>
-        {data.extermination_notes&&<div style={{marginTop:6,fontSize:13}}><b>הנחיות:</b> {data.extermination_notes}</div>}
-      </div>
-      <div style={{marginBottom:14}}>
-        <div style={{fontWeight:700,fontSize:14,marginBottom:8,color:"#1a5c3a"}}>🧪 חומרי הדברה בשימוש</div>
-        {data.materials.map((m,i)=>{const ch=CHEMICALS.find(c=>c.name===m.name)||{};const lbl={color:"#555",fontWeight:600};
-          return <div key={i} style={{border:"1px solid #d1e7dc",borderRadius:8,padding:"8px 12px",marginBottom:8,background:i%2===0?"#f9fafb":"#fff",fontSize:13,lineHeight:1.6}}>
-            <div style={{fontWeight:700,fontSize:14}}>{m.name}{(m.maker||m.reg)&&<span style={{fontWeight:400,fontSize:12,color:"#555"}}> · {m.maker}{m.reg?" · רישום "+m.reg:""}</span>}</div>
-            <div><span style={lbl}>חומר פעיל: </span>{m.active||ch.active||"—"}</div>
-            <div><span style={lbl}>יישום: </span>{m.method||ch.method||"—"}{stationsText(m)?" · "+stationsText(m):""}</div>
-            {m.dose&&<div><span style={lbl}>מינון: </span>{m.dose}</div>}
-            {(m.areas||[]).length>0&&<div><span style={lbl}>אזורים: </span>{m.areas.join(", ")}</div>}
-            {m.batch&&<div><span style={lbl}>אצווה: </span>{m.batch}</div>}
-          </div>;})}
-      </div>
-      {data.findings&&<div style={{background:"#f0f9ff",border:"1px solid #bae6fd",borderRadius:8,padding:"10px 14px",marginBottom:14,fontSize:13,whiteSpace:"pre-wrap",lineHeight:1.7}}><div style={{fontWeight:700,color:"#075985",fontSize:14,marginBottom:4}}>🔎 ממצאים והמלצות</div>{data.findings}</div>}
-      {shownDevices(data).length>0&&<div style={{marginBottom:14}}>
-        <div style={{fontWeight:700,fontSize:14,marginBottom:8,color:"#1a5c3a"}}>🪤 מוצרי הדברה</div>
-        {shownDevices(data).map((d,i)=><div key={i} style={{border:"1px solid #e2e8f0",background:"#f8fafc",borderRadius:8,padding:"6px 12px",marginBottom:6,fontSize:13}}><b>{d.type}</b> × {d.qty||1}{d.location?<span style={{color:"#555"}}> · {d.location}</span>:null}</div>)}
-      </div>}
-      {reentryLines(data.reentry).length>0&&<div style={{border:"1.5px solid #93c5fd",borderRadius:8,padding:"10px 14px",marginBottom:14,background:"#eff6ff"}}>
-        <div style={{fontWeight:700,color:"#1e40af",fontSize:14,marginBottom:6}}>⏱️ זמן מחוץ למקום שרוסס</div>
-        <div style={{display:"flex",flexWrap:"wrap",gap:"4px 16px",fontSize:13}}>{reentryNone(data.reentry)?<span><b>אין צורך לצאת מהמקום</b> — לכל הנוכחים</span>:reentryShown(data.reentry).map(g=><span key={g.k}><b>{g.l}:</b> {hrsLabel(data.reentry[g.k])}</span>)}</div>
-      </div>}
-      {(data.instructions||[]).length>0&&<div style={{background:"#f0fdf4",border:"1px solid #86efac",borderRadius:8,padding:"10px 14px",marginBottom:14}}>
-        <div style={{fontWeight:700,color:"#166534",fontSize:14,marginBottom:6}}>📋 הנחיות ללקוח</div>
-        <ul style={{margin:0,paddingRight:18,fontSize:13,lineHeight:1.8}}>{data.instructions.map((t,i)=><li key={i}>{t}</li>)}</ul>
-      </div>}
-      {data.safety&&<div style={{border:"2px solid #ef4444",borderRadius:8,padding:"10px 14px",marginBottom:14,background:"#fff5f5"}}>
-        <div style={{fontWeight:700,color:"#dc2626",fontSize:13,marginBottom:6}}>⚠️ הנחיות בטיחות לדייר</div>
-        <pre style={{margin:0,fontFamily:"Arial",fontSize:12,whiteSpace:"pre-wrap",lineHeight:1.8}}>{data.safety}</pre>
-      </div>}
-      {data.notes&&<div style={{background:"#f9fafb",borderRadius:8,padding:"8px 12px",marginBottom:14,fontSize:13,whiteSpace:"pre-wrap"}}><b>הערות:</b> {data.notes}</div>}
+      {/* מה שהלקוח מקבל — בדיוק אותו מסמך כמו ה-PDF (כולל מהות הטיפול וההנחיות) */}
+      <div style={{fontSize:12,color:"#64748b",marginBottom:6}}>👇 כך הלקוח יקבל את יומן הביצוע</div>
+      <div style={{direction:"rtl",fontFamily:"Arial,sans-serif",fontSize:13}} dangerouslySetInnerHTML={{__html:(()=>{ try{ const L=saved&&saved.id!=null?{...saved}:{...data,docNum,workerName:data.workerName||(data.worker||{}).name,workerLicense:data.workerLicense||(data.worker||{}).license}; return execLogHtml({company:COMPANY,docNum:L.docNum||docNum||"",log:{...L,workerDocName:L.workerDocName||L.workerName},chemicals:CHEMICALS}); }catch(e){ return "<div>שגיאה בהצגת המסמך</div>"; } })()}}/>
       {data.paymentDebt&&<div style={{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:8,padding:"8px 12px",marginBottom:14,fontSize:13,color:"#991b1b"}}>💳 <b>חוב (פנימי):</b> ₪{data.paymentDebt}{data.agreedPrice?" מתוך ₪"+data.agreedPrice+" שסוכם":""}</div>}
       {data.paymentStatus==="office"&&<div style={{background:"#f8fafc",border:"1px solid #e2e8f0",borderRadius:8,padding:"8px 12px",marginBottom:14,fontSize:13}}>🏢 <b>תשלום מול המשרד (פנימי)</b>{data.agreedPrice?" · סוכם ₪"+data.agreedPrice:""}</div>}
       {data.paymentDone&&(data.paymentMethod||data.paymentAmount)&&<div style={{background:"#f0fdf4",border:"1px solid #86efac",borderRadius:8,padding:"8px 12px",marginBottom:14,fontSize:13,color:"#166534"}}>💳 <b>שולם בשטח (פנימי, לא נשלח ללקוח):</b> {data.paymentMethod}{data.paymentAmount?" · ₪"+data.paymentAmount:""}</div>}
       {!data.paymentDone&&data.paymentNote&&<div style={{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:8,padding:"8px 12px",marginBottom:14,fontSize:13,color:"#991b1b"}}>💳 <b>הערה לפקידה (פנימי, לא נשלח ללקוח):</b> {data.paymentNote}</div>}
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20,marginTop:20,borderTop:"1px solid #e5e7eb",paddingTop:16}}>
-        <div><div style={{fontSize:12,color:"#555",marginBottom:20}}>חתימת מדביר:</div><div style={{borderBottom:"1px solid #999",marginBottom:4}}/><div style={{fontSize:11,color:"#555"}}>{data.worker.name}{data.worker.license?" | רישיון "+data.worker.license:""}</div></div>
-        <div><div style={{fontSize:12,color:"#555",marginBottom:20}}>חתימת לקוח:</div><div style={{borderBottom:"1px solid #999",marginBottom:4}}/><div style={{fontSize:11,color:"#555"}}>{data.clientName}</div></div>
-      </div>
-      <div style={{textAlign:"center",marginTop:16,fontSize:10,color:"#aaa"}}>{COMPANY.name} | {docNum} | {fmtDate(data.date)}</div>
     </div>
   </div>;
 }
@@ -5481,9 +5471,10 @@ function ExecLogModalInline({appt,worker,startEdit=false,onClose,onSave,onSaveIn
     setSavedInvoice(saved||inv);
   };
 
-  const _nar=window.innerWidth<600;
+  const _nar=window.innerWidth<600; const boxRef=React.useRef(null);
+  React.useEffect(()=>{ try{ if(boxRef.current) boxRef.current.scrollTop=0; }catch(e){} },[step]);
   return <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:1100,display:"flex",alignItems:"center",justifyContent:"center",padding:_nar?0:16}} onClick={onClose}>
-    <div style={{background:"#f8fafc",border:`1px solid ${"#e2e8f0"}`,borderRadius:_nar?0:16,padding:_nar?"10px 10px 16px":24,width:680,maxWidth:_nar?"100vw":"98vw",height:_nar?"100%":undefined,maxHeight:_nar?"100%":"92vh",overflow:"auto",direction:"rtl",color:"#0f172a",boxSizing:"border-box"}} onClick={e=>e.stopPropagation()}>
+    <div ref={boxRef} style={{background:"#f8fafc",border:`1px solid ${"#e2e8f0"}`,borderRadius:_nar?0:16,padding:_nar?"10px 10px 16px":24,width:680,maxWidth:_nar?"100vw":"98vw",height:_nar?"100%":undefined,maxHeight:_nar?"100%":"92vh",overflow:"auto",direction:"rtl",color:"#0f172a",boxSizing:"border-box"}} onClick={e=>e.stopPropagation()}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
         <h2 style={{margin:0,color:CLR.primary,fontSize:17}}>📋 יומן ביצוע</h2>
         <button onClick={onClose} style={{background:"none",border:"none",fontSize:22,cursor:"pointer",color:CLR.muted}}>✕</button>
@@ -8036,7 +8027,8 @@ function SameAddrCust({f,customers,onPick}){ const [closed,setClosed]=useState(f
   if(closed||!L.length) return null;
   return <div style={{border:"1.5px solid #fbbf24",background:"#fffbeb",borderRadius:10,padding:"8px 10px",margin:"0 0 12px"}}>
     <div style={{display:"flex",alignItems:"center",fontSize:13,fontWeight:800,color:"#92400e",marginBottom:4}}><span style={{flex:1}}>🔁 לקוח חוזר? כבר יש {L.length>1?"כרטיסים":"כרטיס"} עם {ak&&L.some(c=>addrKey(c.address)===ak)?"אותה כתובת":"אותו טלפון"}</span><button type="button" onClick={()=>setClosed(true)} style={{border:"none",background:"none",color:"#64748b",cursor:"pointer",fontSize:14}}>✕</button></div>
-    {L.map(c=><button key={c.id} type="button" onClick={()=>onPick(c)} style={{display:"block",width:"100%",textAlign:"right",fontFamily:"inherit",cursor:"pointer",background:"#fff",border:"1px solid #fde68a",borderRadius:8,padding:"6px 10px",marginBottom:4,fontSize:13,color:"#0f172a"}}><b>{c.name}</b>{c.contactName?" · "+c.contactName:""}<span style={{color:"#64748b"}}> · {c.address||""}{c.phone?" · "+c.phone:""}</span> <span style={{color:"#0369a1",fontWeight:700}}>← חבר אליו</span></button>)}
+    <div style={{fontSize:12.5,color:"#78350f",marginBottom:6}}>לחיצה על כרטיס = היומן יחובר אליו ושם, כתובת וטלפון יילקחו ממנו. לקוח אחר? סגור ב־✕.</div>
+    {L.map(c=><button key={c.id} type="button" onClick={()=>onPick(c)} style={{display:"block",width:"100%",textAlign:"right",fontFamily:"inherit",cursor:"pointer",background:"#fff",border:"1px solid #fde68a",borderRadius:8,padding:"6px 10px",marginBottom:4,fontSize:13,color:"#0f172a"}}><b>{c.name}</b>{c.contactName?" · "+c.contactName:""}<span style={{color:"#64748b"}}> · {c.address||""}{c.phone?" · "+c.phone:""}</span> <span style={{color:"#0369a1",fontWeight:700}}>← זה אותו לקוח</span></button>)}
   </div>; }
 // 🏢 בניין משותף — על שם מי יוצא המסמך: ועד בית (אוטומטי לפי הכתובת) / חברת ניהול / אישי
 const bldStreet=f=>{ const st=f.addrStreet!=null?f.addrStreet:String(f.address||"").split(",").slice(0,-1).join(",")||String(f.address||""); return String(st||"").trim(); };
@@ -8089,7 +8081,7 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
   const blankF=()=>({
     name:"",phone:"",email:"",
     city:"",street:"",buildingNum:"",aptNum:"",entrance:"",
-    propertyType:"דירה",rooms:"3",levels:"1",floors:"",sewers:"",hasYard:false,floor:"קרקע",
+    propertyType:"דירה",rooms:"3",levels:"1",floors:"",sewers:"",hasYard:false,floor:"",
     parking:null, elevator:null, underground:"0", bizName:"", docName:"", docNameEdited:false, placeName:"", clientKind:"private", taxId:"", propertyNotes:"",
     status:"פעיל",notes:"",
     pests:[],customPest:"",price:"",source:"",
@@ -15283,7 +15275,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "296";
+const APP_BUILD = "297";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
