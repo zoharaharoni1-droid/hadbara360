@@ -1879,6 +1879,7 @@ function execLogHtml({company,docNum,log,chemicals}){
     ${(log.stationChecks||[]).length?`<div style="font-weight:700;font-size:14px;margin-bottom:8px;color:#1a5c3a;">🪤 בדיקת תחנות ומלכודות</div>
     <table style="font-size:12px;margin-bottom:14px;"><thead><tr style="background:#1a5c3a;color:#fff;"><th style="padding:6px 10px;text-align:right;">מס׳</th><th style="padding:6px 10px;text-align:right;">סוג / אזור</th><th style="padding:6px 10px;text-align:right;">ממצא</th><th style="padding:6px 10px;text-align:right;">החלפה</th></tr></thead>
     <tbody>${log.stationChecks.map((c,i)=>`<tr style="background:${i%2?"#fff":"#f9fafb"}"><td style="padding:6px 10px;">${c.num}</td><td style="padding:6px 10px;">${[c.t||"תיבת האכלה",c.z,c.loc].filter(Boolean).join(" · ")}</td><td style="padding:6px 10px;">${c.activity||"—"}</td><td style="padding:6px 10px;">${c.baitReplaced?"הוחלף":"—"}</td></tr>`).join("")}</tbody></table>`:""}
+    ${(log.stationChanges||[]).length?`<div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:12.5px;line-height:1.8"><div style="font-weight:700;color:#4c1d95;margin-bottom:2px">🔄 שינויים במיפוי התחנות</div>${log.stationChanges.map(c=>stChangeText(c,(window.__h360Maint||[]).find(m=>String(m.id)===String(log.maintenanceId)))).map(t=>String(t).replace(/[<>&]/g,x=>({"<":"&lt;",">":"&gt;","&":"&amp;"}[x]))).join("<br>")}</div>`:""}
     ${log.findings?`<div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;white-space:pre-wrap;line-height:1.7;"><div style="font-weight:700;color:#075985;font-size:14px;margin-bottom:4px;">🔎 ממצאים והמלצות</div>${log.findings}</div>`:""}
     ${shownDevices(log).length?`<div style="font-weight:700;font-size:14px;margin-bottom:8px;color:#1a5c3a;">🪤 מוצרי הדברה</div>
     <table style="font-size:12px;margin-bottom:14px;"><thead><tr style="background:#1a5c3a;color:#fff;"><th style="padding:6px 10px;text-align:right;">מוצר</th><th style="padding:6px 10px;text-align:right;">כמות</th><th style="padding:6px 10px;text-align:right;">מיקום</th></tr></thead>
@@ -2792,6 +2793,7 @@ function myChemicals(execLogs, workerName){
 // בחירה מרובה בטבלת כפתורים מסודרת + "אחר" להקלדה חופשית
 // מצב "יומן רציף" — מציג רק את האפשרויות העיקריות, עם "עוד" להרחבה
 const CompactCtx=React.createContext(false);
+const StLinkCtx=React.createContext(null); // {refill:[nums], newBait:[nums]} — תיבות מתיק ההדברה שסומנו ביומן
 // 📌 יומן שמולא מתבנית: מוצג רק מה שמסומן, ו"+ שנה" פותח את כל האפשרויות
 const TplFocusCtx=React.createContext(false);
 function GridChoice({items,isOn,onToggle,onOther,otherLabel="אחר",min=128,small,limit}){
@@ -2817,6 +2819,7 @@ function GridChoice({items,isOn,onToggle,onOther,otherLabel="אחר",min=128,sma
   </div>;
 }
 function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]}){
+  const stLk=React.useContext(StLinkCtx);
   const reg=useRegProducts();
   const [q,setQ]=useState("");
   const [cat,setCat]=useState(isRodent(pests)?"rodent":mine.length?"mine":"spray");
@@ -2947,6 +2950,12 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
             const hints={stationsNew:"מוצר — נכנס לבד ל\"מוצרי הדברה\" כתיבת האכלה כולל רעלים",stationsRefill:"תיבות שכבר היו במקום — רק מילוי רעל",sewers:"מסמן לבד גם באזורי היישום",burrows:"מסמן לבד גם באזורי היישום",otherQty:""};
             return <div style={{background:"#eff6ff",border:"1px solid #bfdbfe",borderRadius:10,padding:"8px 10px",marginBottom:8}}>
               <div style={{fontSize:13,fontWeight:800,color:"#1e3a8a",marginBottom:2}}>🪤 איפה הנחתי את הרעל? (אפשר כמה ביחד)</div>
+              {stLk&&(()=>{ const r=stLk.refill.length, nw=stLk.newBait.length; const ok=(parseInt(m.stationsRefill)||0)===r&&(parseInt(m.stationsNew)||0)===nw;
+                return <div style={{background:"#f5f3ff",border:"1px solid #c4b5fd",borderRadius:8,padding:"6px 8px",margin:"4px 0 6px",fontSize:12.5,color:"#4c1d95"}}>
+                  🔗 לפי התחנות בתיק ההדברה: {r?"מילוי ב־"+r+" ("+stLk.refill.join(", ")+")":"אף תיבה לא סומנה \"הוחלף פיתיון\""}{nw?" · חדשות: "+nw+" ("+stLk.newBait.join(", ")+")":""}
+                  {!ok&&<button type="button" onClick={()=>onChange(selected.map(x=>x.name===m.name?{...x,stationsRefill:r?String(r):"",stationsNew:nw?String(nw):""}:x))} style={{marginRight:6,border:"none",background:"#6d28d9",color:"#fff",borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>עדכן לפי התחנות</button>}
+                  {ok&&(r||nw)?<span style={{marginRight:6,color:"#166534",fontWeight:700}}>✓ מקושר</span>:null}
+                  <span style={{display:"block",fontSize:11,color:"#6b7280"}}>מסמנים "הוחלף פיתיון" בכל תיבה ב"בדיקת תחנות ומלכודות".</span></div>; })()}
               {RODENT_SPOTS.map(([k,l])=>cnt(k,l,hints[k]))}
               {(parseInt(m.otherQty)||0)>0&&<input value={m.otherPlace||""} onChange={e=>onChange(selected.map(x=>x.name===m.name?{...x,otherPlace:e.target.value}:x))} placeholder="איפה? למשל: חללי קירות, גג, מרזבים" style={{width:"100%",marginTop:4,padding:"8px 10px",borderRadius:8,border:"1px solid #bfdbfe",fontSize:14,fontFamily:"inherit",boxSizing:"border-box"}}/>}
               {legacyOnly&&<div style={{fontSize:12,color:"#64748b"}}>ביומן הביצוע הקודם נרשמו {m.stations} תחנות</div>}
@@ -3918,10 +3927,44 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
   const contract=(maintenance||[]).find(m=>!m.deleted&&(String(m.id)===String(initialData?.maintenanceId??prefillAppt?.maintenanceId)))
     || (maintenance||[]).find(m=>!m.deleted&&m.status==="פעיל"&&(m.stations||[]).length&&String(m.customerName||"").trim()===String(f.clientName||"").trim());
   const [checks,setChecks]=useState(()=>initialData?.stationChecks||[]);
-  const stations=(contract&&contract.stations)||[];
+  // שינויים במיפוי ביומן הזה (תחנה חדשה / העברה / הוצאה) — נכנסים לתיק ההדברה כשהיומן נשמר
+  const [stEdits,setStEdits]=useState(()=>initialData?.stationChanges||[]);
+  const baseSt=(contract&&contract.stations)||[];
+  const prevApplied=new Set(((contract&&contract.stationHistory)||[]).map(x=>x.id));
+  const stations=stApply(baseSt,stEdits.filter(c=>!prevApplied.has(c.id)));
+  const [stEdit,setStEdit]=useState(null); // {num, zone, location, isNew, type}
+  const stEditOf=num=>stEdits.find(c=>String(c.num)===String(num));
+  const stLink=React.useMemo(()=>{ const newBait=stEdits.filter(c=>c.kind==="add"&&(c.type||"bait")==="bait").map(c=>c.num); const nb=new Set(newBait.map(String));
+    const refill=checks.filter(c=>c.baitReplaced&&!nb.has(String(c.num))&&(stations.find(x=>String(x.num)===String(c.num))||{type:"x"}).type==="bait").map(c=>c.num);
+    return contract&&(baseSt.length||stEdits.length)?{refill,newBait}:null; },[checks,stEdits,contract]);
   const chk=num=>checks.find(c=>String(c.num)===String(num))||{num,activity:"",baitReplaced:false};
-  const stMeta=num=>{ const st=stations.find(x=>String(x.num)===String(num))||{}; const z=((contract&&contract.zones)||[]).find(q=>q.id===st.zone); const sb=!z&&st.bld&&((contract&&contract.buildings)||[]).find(b=>b.id===st.bld); return {t:devType(st).label,z:z?zoneTitle(z,contract):sb?bldLabel(sb):"",loc:st.location||""}; };
+  const stMeta=num=>{ const st=stations.find(x=>String(x.num)===String(num))||{type:(stEditOf(num)||{}).type}; const z=((contract&&contract.zones)||[]).find(q=>q.id===st.zone); const sb=!z&&st.bld&&((contract&&contract.buildings)||[]).find(b=>b.id===st.bld); return {t:devType(st).label,z:z?zoneTitle(z,contract):sb?bldLabel(sb):"",loc:st.location||""}; };
   const setChk=(num,patch)=>setChecks(cs=>{const ex=cs.find(c=>String(c.num)===String(num));return ex?cs.map(c=>String(c.num)===String(num)?{...c,...stMeta(num),...patch}:c):[...cs,{num,activity:"",baitReplaced:false,...stMeta(num),...patch}];});
+  const stZones=(contract&&contract.zones)||[];
+  const stSave=()=>{ const e=stEdit; if(!e) return; const loc=String(e.location||"").trim();
+    if(e.isNew){ const {pre,n}=nextDevNum(stations,e.type||"bait"); let k=n; const used=new Set(stations.map(x=>String(x.num))); while(used.has(pre+k)) k++;
+      const c={id:"sc"+Date.now().toString(36),kind:"add",num:pre+k,type:e.type||"bait",to:{zone:e.zone||"",location:loc}}; setStEdits(es=>[...es,c]); setChk(pre+k,{activity:"אין פעילות",baitReplaced:true}); setStEdit(null); return; }
+    const orig=baseSt.find(x=>String(x.num)===String(e.num)); const ex=stEditOf(e.num); const exOpen=ex&&!prevApplied.has(ex.id);
+    if(exOpen&&ex.kind==="add"){ setStEdits(es=>es.map(x=>x===ex?{...x,to:{zone:e.zone||"",location:loc}}:x)); setStEdit(null); return; }
+    const from={zone:(orig||{}).zone||"",location:(orig||{}).location||""};
+    const same=from.zone===(e.zone||"")&&from.location===loc;
+    setStEdits(es=>{ const rest=es.filter(x=>!(String(x.num)===String(e.num)&&!prevApplied.has(x.id))); return same?rest:[...rest,{id:"sc"+Date.now().toString(36),kind:"move",num:e.num,type:e.type,from,to:{zone:e.zone||"",location:loc}}]; }); setStEdit(null); };
+  const stRemove=()=>{ const e=stEdit; if(!e||e.isNew) return; if(!confirm("להוציא את "+devType({type:e.type}).label+" "+e.num+" מהמקום? היא תירד מהמיפוי בתיק ההדברה (נשאר בהיסטוריה).")) return;
+    const ex=stEditOf(e.num); if(ex&&!prevApplied.has(ex.id)&&ex.kind==="add"){ setStEdits(es=>es.filter(x=>x!==ex)); setChecks(cs=>cs.filter(c=>String(c.num)!==String(e.num))); setStEdit(null); return; }
+    const orig=baseSt.find(x=>String(x.num)===String(e.num))||{};
+    setStEdits(es=>[...es.filter(x=>!(String(x.num)===String(e.num)&&!prevApplied.has(x.id))),{id:"sc"+Date.now().toString(36),kind:"remove",num:e.num,type:e.type,from:{zone:orig.zone||"",location:orig.location||""}}]); setChecks(cs=>cs.filter(c=>String(c.num)!==String(e.num))); setStEdit(null); };
+  const stEditBox=()=>{ const e=stEdit; const fl={width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #c4b5fd",fontSize:15,fontFamily:"inherit",boxSizing:"border-box",background:"#fff"}; const types=[...SITE_DEVICE_TYPES.filter(t=>t.k!=="other"),...customDevTypes()];
+    return <div style={{background:"#f5f3ff",border:"1.5px solid #c4b5fd",borderRadius:10,padding:10,margin:"4px 0 8px"}}>
+      <b style={{display:"block",fontSize:13.5,color:"#4c1d95",marginBottom:6}}>{e.isNew?"➕ תחנה / מלכודת חדשה":"✏️ מיקום חדש ל־"+devType({type:e.type}).label+" "+e.num}</b>
+      {e.isNew&&<select value={e.type} onChange={x=>setStEdit({...e,type:x.target.value})} style={{...fl,marginBottom:6}}>{types.map(t=><option key={t.k} value={t.k}>{t.icon} {t.label}</option>)}</select>}
+      <select value={e.zone||""} onChange={x=>{ const v=x.target.value; if(v==="__new"){ const nm=String(prompt("שם האזור — למשל: משרד, מטבח, חצר אחורית")||"").trim(); if(!nm) return; const z=stZones.find(q=>q.name===nm); if(z){ setStEdit({...e,zone:z.id}); return; } setStEdit({...e,zone:"",location:nm+(e.location?" — "+e.location:"")}); return; } setStEdit({...e,zone:v}); }} style={{...fl,marginBottom:6}}>
+        <option value="">— אזור —</option>{stZones.map(z=><option key={z.id} value={z.id}>{zoneTitle(z,contract)}</option>)}<option value="__new">➕ אזור אחר…</option></select>
+      <textarea value={e.location||""} onChange={x=>setStEdit({...e,location:x.target.value})} rows={2} placeholder="איפה בדיוק — למשל: במשרד, מאחורי המקרר" style={{...fl,resize:"vertical"}}/>
+      <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
+        <button type="button" onClick={stSave} style={{flex:"1 1 120px",border:"none",background:"#6d28d9",color:"#fff",borderRadius:8,padding:"9px",fontSize:14,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✓ {e.isNew?"הוסף":"שמור מיקום"}</button>
+        {!e.isNew&&<button type="button" onClick={stRemove} style={{border:"1px solid #fecaca",background:"#fff",color:"#b91c1c",borderRadius:8,padding:"9px 10px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>🗑️ הוצאתי מהמקום</button>}
+        <button type="button" onClick={()=>setStEdit(null)} style={{border:"none",background:"none",color:"#64748b",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>ביטול</button>
+      </div></div>; };
   const set=(k,v)=>setF(x=>({...x,[k]:v}));
   const elCities=useIlCities();
   const elCityName=f.addrCity!=null?f.addrCity:(()=>{ const parts=String(f.address||"").split(",").map(x=>x.trim()).filter(Boolean); return parts.length>1?parts[parts.length-1]:""; })();
@@ -4143,7 +4186,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
         setF(x=>({...x,customerId:c.id,clientName:custDocName(c)||x.clientName,contactName:c.contactName||"",clientKind:c.contactName?"biz":"private",placeName:c.placeName||(c.contactName?c.name:""),docDraft:null,taxId:c.taxId||"",address:c.address?navAddr(c.address):x.address,unit:unitLine({floor:c.floor,aptNum:c.aptNum,entrance:c.entrance})||unitFromAddr(c.address)||x.unit,phone:c.phone?normILPhone(c.phone):x.phone,
           structureType:ST.includes(c.propertyType)?c.propertyType:(x.structureType||""),scope:scopeFromProperty(c)}));
       };
-  return <TplFocusCtx.Provider value={tplFocus}><CompactCtx.Provider value={logMode==="flat"}><div ref={elRef} style={{color:"#0f172a",paddingBottom:8}}>
+  return <StLinkCtx.Provider value={stLink}><TplFocusCtx.Provider value={tplFocus}><CompactCtx.Provider value={logMode==="flat"}><div ref={elRef} style={{color:"#0f172a",paddingBottom:8}}>
     <AiFillSummary r={aiSum} said={(aiSum&&aiSum._said)||""}/>
     {tplEdit&&<div style={{background:"#fef9c3",border:"1.5px solid #fde047",borderRadius:12,padding:"8px 12px",marginBottom:8,fontSize:14,fontWeight:700,color:"#713f12"}}>✏️ עורך את התבנית "{tplEdit.name}" — שנה מה שצריך ולחץ למטה בפס התבניות "💾 שמור את השינויים בתבנית". (לא נשמר כיומן ביצוע)</div>}
     <LogTplBar f={f} pests={allPests} editT={tplEdit} onApply={t=>{ const on=(f.tplIds||(f.tplId?[f.tplId]:[])).includes(t.id); fillWithHighlight(elRef,()=>{ toggleTpl(t); setTimeout(()=>showToast(on?"↩️ התבנית \""+t.name+"\" הוסרה מהיומן":"📌 נוספה התבנית \""+t.name+"\" — בדוק ועדכן אם צריך"),30); }); }}/>
@@ -4242,18 +4285,24 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
     </div>
 
     </>)}
-    {stations.length>0&&sec("stations","🪤","בדיקת תחנות ומלכודות",checks.filter(c=>c.activity).length+" מתוך "+stations.length+" נבדקו",checks.filter(c=>c.activity).length?"ok":"opt",<>
+    {contract&&(stations.length>0||contract.status==="פעיל")&&sec("stations","🪤","בדיקת תחנות ומלכודות",checks.filter(c=>c.activity).length+" מתוך "+stations.length+" נבדקו"+(stEdits.filter(c=>!prevApplied.has(c.id)).length?" · 🔄 "+stEdits.filter(c=>!prevApplied.has(c.id)).length+" שינויים במיפוי":""),checks.filter(c=>c.activity).length?"ok":"opt",<>
     <div>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,gap:8,flexWrap:"wrap"}}>
         <button type="button" onClick={()=>setChecks(stations.map(st=>({num:st.num,activity:"אין פעילות",baitReplaced:false,...stMeta(st.num)})))} style={{border:"1px solid #93c5fd",background:"#fff",color:"#1e40af",borderRadius:8,padding:"5px 10px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>✓ הכל ללא פעילות</button>
       </div>
-      {stations.map(st=>{const c=chk(st.num);return <div key={st.num} style={{background:"#fff",border:"1px solid #bae6fd",borderRadius:10,padding:"8px 10px",marginBottom:6}}>
-        <div style={{fontSize:13,fontWeight:700,marginBottom:6}}>{devType(st).icon} {devType(st).label} {st.num}{(()=>{const z=((contract&&contract.zones)||[]).find(q=>q.id===st.zone);const sb=!z&&st.bld&&((contract&&contract.buildings)||[]).find(b=>b.id===st.bld); return z||sb?<span style={{fontWeight:600,color:"#0f766e"}}> · {z?zoneTitle(z,contract):bldLabel(sb)}</span>:null;})()}{st.location?<span style={{fontWeight:400,color:CLR.muted}}> · {st.location}</span>:null}</div>
+      {stations.map(st=>{const c=chk(st.num); const ch=stEditOf(st.num); const chNew=ch&&!prevApplied.has(ch.id); return <div key={st.num} style={{background:"#fff",border:"1px solid "+(chNew?"#c4b5fd":"#bae6fd"),borderRadius:10,padding:"8px 10px",marginBottom:6}}>
+        {chNew&&<div style={{fontSize:12,color:"#5b21b6",background:"#f5f3ff",borderRadius:8,padding:"4px 8px",marginBottom:6}}>{stChangeText(ch,contract)} · יתעדכן בתיק ההדברה</div>}
+        <div style={{display:"flex",gap:6,alignItems:"flex-start"}}><div style={{fontSize:13,fontWeight:700,marginBottom:6,flex:1}}>{devType(st).icon} {devType(st).label} {st.num}{(()=>{const z=((contract&&contract.zones)||[]).find(q=>q.id===st.zone);const sb=!z&&st.bld&&((contract&&contract.buildings)||[]).find(b=>b.id===st.bld); return z||sb?<span style={{fontWeight:600,color:"#0f766e"}}> · {z?zoneTitle(z,contract):bldLabel(sb)}</span>:null;})()}{st.location?<span style={{fontWeight:400,color:CLR.muted}}> · {st.location}</span>:null}</div>
+        <button type="button" onClick={()=>setStEdit({num:st.num,type:st.type||"bait",zone:st.zone||"",location:st.location||"",bld:st.bld})} style={{flexShrink:0,border:"1px solid #c4b5fd",background:"#fff",color:"#5b21b6",borderRadius:8,padding:"3px 8px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>✏️ מיקום</button></div>
+        {stEdit&&!stEdit.isNew&&String(stEdit.num)===String(st.num)&&stEditBox()}
         <div style={{display:"flex",flexWrap:"wrap",gap:5,alignItems:"center"}}>
           {STATION_ACTIVITY.map(a=>{const on=c.activity===a;const col=a==="פעילות גבוהה"?"#dc2626":a==="פעילות קלה"?"#ca8a04":a==="חסרה / פגומה"?"#475569":"#16a34a";return <button key={a} type="button" onClick={()=>setChk(st.num,{activity:a})} style={{padding:"5px 10px",borderRadius:20,border:`1.5px solid ${on?col:CLR.border}`,background:on?col:"#fff",color:on?"#fff":"#334155",fontSize:12,fontWeight:on?700:500,cursor:"pointer",fontFamily:"inherit"}}>{a}</button>;})}
           <label style={{display:"flex",alignItems:"center",gap:4,fontSize:12,marginRight:"auto",cursor:"pointer"}}><input type="checkbox" checked={!!c.baitReplaced} onChange={e=>setChk(st.num,{baitReplaced:e.target.checked})}/> {devType(st).repl}</label>
         </div>
       </div>;})}
+      {stEdits.filter(c=>c.kind==="remove"&&!prevApplied.has(c.id)).map(c=><div key={"rm"+c.num} style={{display:"flex",gap:8,alignItems:"center",fontSize:12.5,color:"#991b1b",background:"#fef2f2",border:"1px solid #fecaca",borderRadius:10,padding:"6px 10px",marginBottom:6}}><span style={{flex:1}}>{stChangeText(c,contract)}</span><button type="button" onClick={()=>setStEdits(es=>es.filter(x=>x!==c))} style={{border:"none",background:"none",color:"#0369a1",fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>↩ בטל</button></div>)}
+      {stEdit&&stEdit.isNew?stEditBox():<button type="button" onClick={()=>setStEdit({isNew:true,type:"bait",zone:"",location:""})} style={{width:"100%",marginTop:4,border:"1.5px dashed #a78bfa",background:"#fff",color:"#5b21b6",borderRadius:10,padding:"9px 12px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>➕ הצבתי תחנה / מלכודת חדשה</button>}
+      {stEdits.some(c=>!prevApplied.has(c.id))&&<div style={{fontSize:12,color:"#5b21b6",marginTop:6}}>📁 בשמירת היומן — המיפוי בתיק ההדברה של {contract.customerName} יתעדכן (אותו תיק, עם היסטוריית שינויים). אחרי זה כדאי לשלוח לו את התיק המעודכן.</div>}
     </div>
     </>)}
     {sec("devices","🪤","מוצרי הדברה",f.devices.map(d=>d.type+((parseInt(d.qty)||1)>1?" ×"+d.qty:"")).join(", "),f.devices.length?"ok":"opt",<>
@@ -4416,7 +4465,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
     </>)}
     <div style={{position:"sticky",bottom:0,zIndex:20,background:"rgba(248,250,252,0.97)",backdropFilter:"blur(6px)",padding:"6px 0 calc(6px + env(safe-area-inset-bottom))",marginTop:6,borderTop:"1px solid #e2e8f0"}}>
     {(()=>{
-      const buildData=()=>({...f,reentry:Object.fromEntries(Object.entries(f.reentry||{}).map(([k,v])=>[k,v==="__o"?"":v])),pestLevels:Object.fromEntries(levelPests.map(p=>[p,f.pestLevels[p]])),monitor:Object.fromEntries(Object.entries(f.monitor||{}).filter(([p])=>allPests.includes(p))),pestLevel:[...new Set(levelPests.map(p=>f.pestLevels[p]))].length===1?f.pestLevels[levelPests[0]]:"",paymentDone:f.paymentStatus==="paid",paymentDebt:f.paymentStatus==="debt"?(f.paymentDebt||f.agreedPrice):(f.paymentStatus==="paid"&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)?String(parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)):""),scope:placeToScope(f.place),structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,workerName:f.workerName,workerLicense:f.workerLicense,workerLicenseType:f.workerLicenseType,extraWorkers:f.extraWorkers,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),stationChecks:stations.length?checks.filter(c=>c.activity||c.baitReplaced):[]});
+      const buildData=()=>({...f,reentry:Object.fromEntries(Object.entries(f.reentry||{}).map(([k,v])=>[k,v==="__o"?"":v])),pestLevels:Object.fromEntries(levelPests.map(p=>[p,f.pestLevels[p]])),monitor:Object.fromEntries(Object.entries(f.monitor||{}).filter(([p])=>allPests.includes(p))),pestLevel:[...new Set(levelPests.map(p=>f.pestLevels[p]))].length===1?f.pestLevels[levelPests[0]]:"",paymentDone:f.paymentStatus==="paid",paymentDebt:f.paymentStatus==="debt"?(f.paymentDebt||f.agreedPrice):(f.paymentStatus==="paid"&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)?String(parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)):""),scope:placeToScope(f.place),structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,workerName:f.workerName,workerLicense:f.workerLicense,workerLicenseType:f.workerLicenseType,extraWorkers:f.extraWorkers,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),stationChecks:stations.length?checks.filter(c=>c.activity||c.baitReplaced).map(c=>({...c,...stMeta(c.num)})):[],stationChanges:stEdits});
       const problems=send=>{ const P=[]; const add=(sec,label,block)=>P.push({sec,label,block:!!block});
         if(!f.clientName) add("client","שם לקוח",true); if(!f.address) add("client","כתובת",true);
         if(send&&!String(f.phone||"").trim()) add("client","טלפון לקוח (כדי לשלוח)",true);
@@ -4492,7 +4541,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview,workers=[],appoin
       </>; })()}
     {!valid&&<div className="h360-hint" style={{fontSize:11,color:CLR.muted,textAlign:"center",marginTop:4}}>* חובה: לקוח, כתובת, מזיקים + נגיעות, חומר + אצווה</div>}
     </div>
-  </div></CompactCtx.Provider></TplFocusCtx.Provider>;
+  </div></CompactCtx.Provider></TplFocusCtx.Provider></StLinkCtx.Provider>;
 }
 
 class ErrorBoundary extends React.Component{
@@ -4613,10 +4662,11 @@ function ExecLogTab({currentUser,workers,appointments,setAppointments,execLogs,s
     const wName = data.workerName || aptWorker?.name || workerObj.name;
     const wLicense = data.workerLicense || selW?.licenseNum || aptWorker?.licenseNum || workerObj.licenseNum || "";
     const wId = selW?.id || aptWorker?.id || workerObj.id || null;
-    const newLog={id:savedLog?savedLog.id:nextId(execLogs),docNum:savedLog?savedLog.docNum:nextExecNum(execLogs),apptId:prefillAppt?.id||savedLog?.apptId||null,customerId:data.customerId||prefillAppt?.customerId||savedLog?.customerId||null,phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],date:data.date,clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:wId,workerName:wName,workerDocName:docNameOf(selW||aptWorker||workerObj)||wName,workerLicense:wLicense,safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
+    const newLog={id:savedLog?savedLog.id:nextId(execLogs),docNum:savedLog?savedLog.docNum:nextExecNum(execLogs),apptId:prefillAppt?.id||savedLog?.apptId||null,customerId:data.customerId||prefillAppt?.customerId||savedLog?.customerId||null,phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],stationChanges:data.stationChanges||[],date:data.date,clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:wId,workerName:wName,workerDocName:docNameOf(selW||aptWorker||workerObj)||wName,workerLicense:wLicense,safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
     const fx=!savedLog&&fixRef.current; if(fx){ newLog.replacesId=fx.id; newLog.replaces=fx.docNum||""; fixRef.current=null; }
     ensureLogCustomer(newLog,customers,setCustomers);
     setExecLogs(ls=>savedLog?ls.map(l=>l.id===newLog.id?newLog:l):[newLog,...ls.map(l=>fx&&String(l.id)===String(fx.id)?{...l,replacedBy:newLog.docNum,replacedAt:new Date().toISOString()}:l)]);
+    h360StApply(newLog);
     if(prefillAppt) setAppointments(as=>as.map(a=>a.id===prefillAppt.id?{...a,status:"בוצע",executionLog:newLog}:a));
     setSavedLog(newLog);
     return newLog;
@@ -6548,10 +6598,11 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
   const saveLog=(data,existing)=>{
     const aptWorker=workers.find(w=>w.name===data.workerName)||workers.find(w=>w.id===logAppt?.workerId)||{};
     const id=existing?existing.id:nextId(execLogs);
-    const newLog={...(existing?Object.fromEntries(["sentAt","reviewRequestedAt","invoiceNum","createdAt"].filter(k=>existing[k]!=null).map(k=>[k,existing[k]])):{}),id,docNum:existing?existing.docNum:nextExecNum(execLogs),phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],apptId:logAppt&&!logAppt._ai?logAppt.id:null,customerId:data.customerId||logAppt?.customerId||null,date:data.date,clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:aptWorker.id||logAppt?.workerId||null,workerName:data.workerName||aptWorker.name||workerObj.name,workerDocName:docNameOf(aptWorker.name?aptWorker:workerObj)||data.workerName||aptWorker.name||workerObj.name,workerLicense:data.workerLicense||aptWorker.licenseNum||workerObj.licenseNum||workerLicFor(data.workerName||aptWorker.name||workerObj.name,workers,execLogs).num||"",safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
+    const newLog={...(existing?Object.fromEntries(["sentAt","reviewRequestedAt","invoiceNum","createdAt"].filter(k=>existing[k]!=null).map(k=>[k,existing[k]])):{}),id,docNum:existing?existing.docNum:nextExecNum(execLogs),phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],stationChanges:data.stationChanges||[],apptId:logAppt&&!logAppt._ai?logAppt.id:null,customerId:data.customerId||logAppt?.customerId||null,date:data.date,clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:aptWorker.id||logAppt?.workerId||null,workerName:data.workerName||aptWorker.name||workerObj.name,workerDocName:docNameOf(aptWorker.name?aptWorker:workerObj)||data.workerName||aptWorker.name||workerObj.name,workerLicense:data.workerLicense||aptWorker.licenseNum||workerObj.licenseNum||workerLicFor(data.workerName||aptWorker.name||workerObj.name,workers,execLogs).num||"",safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
     if(data.replacesId!=null&&!existing){ newLog.replacesId=data.replacesId; newLog.replaces=data.replaces||""; }
     ensureLogCustomer(newLog,customers,setCustomers);
     setExecLogs(ls=>existing?ls.map(l=>l.id===id?newLog:l):[newLog,...ls.map(l=>newLog.replacesId!=null&&String(l.id)===String(newLog.replacesId)?{...l,replacedBy:newLog.docNum,replacedAt:new Date().toISOString()}:l)]);
+    h360StApply(newLog);
     if(logAppt) setAppointments(as=>as.map(a=>a.id===logAppt.id?{...a,status:"בוצע",executionLog:newLog,...((a.flexFrom||apptWindow(a,maintenance))&&newLog.date?{date:newLog.date}:{}),customerId:a.customerId||newLog.customerId||null,
       address:String(a.address||"").trim()?a.address:(newLog.address||a.address),phone:a.phone||newLog.phone||a.phone,contactName:a.contactName||newLog.contactName||a.contactName}:a));
     return newLog;
@@ -11070,6 +11121,18 @@ function maintVisitWindows(m, fromIso, toIso){
   }
   return out;
 }
+// 🔄 שינויים במיפוי מתוך יומן ביצוע: תחנה חדשה / העברה למקום אחר / הוצאה — מעדכנים את אותו תיק הדברה (לא תיק חדש) עם היסטוריה
+function stApply(stations,changes){ let out=(stations||[]).map(x=>({...x}));
+  (changes||[]).forEach(c=>{ const i=out.findIndex(x=>String(x.num)===String(c.num));
+    if(c.kind==="add"){ if(i<0) out.push({num:c.num,type:c.type||"bait",zone:(c.to||{}).zone||"",location:(c.to||{}).location||"",...((c.to||{}).bld?{bld:c.to.bld}:{})}); }
+    else if(c.kind==="move"&&i>=0){ out[i]={...out[i],zone:(c.to||{}).zone||"",location:(c.to||{}).location||"",...((c.to||{}).bld!=null?{bld:c.to.bld}:{})}; delete out[i].x; delete out[i].y; delete out[i].mx; delete out[i].my; }
+    else if(c.kind==="remove"&&i>=0) out.splice(i,1); });
+  return out; }
+function stChangeText(c,m){ const zn=id=>{ const z=((m&&m.zones)||[]).find(q=>q.id===id); return z?zoneTitle(z,m):""; }; const pl=o=>[zn((o||{}).zone),(o||{}).location].filter(Boolean).join(" · ")||"—";
+  const t=devType({type:c.type}); const nm=t.icon+" "+t.label+" "+c.num;
+  return c.kind==="add"?"🆕 "+nm+" — הוצבה: "+pl(c.to):c.kind==="move"?"🔄 "+nm+" — הועברה מ־"+pl(c.from)+" אל "+pl(c.to):"🗑️ "+nm+" — הוצאה מהמקום ("+pl(c.from)+")"; }
+// מחיל את השינויים של יומן שנשמר על תיק ההדברה (פעם אחת לכל שינוי — שמירה חוזרת של אותו יומן לא מכפילה)
+function h360StApply(log){ if(!log||!(log.stationChanges||[]).length||log.maintenanceId==null) return; try{ window.dispatchEvent(new CustomEvent("h360stchg",{detail:{log}})); }catch(e){} }
 function nextDevNum(stations,type){ const t=devType({type});
   const mx=(stations||[]).filter(s=>(s.type||"bait")===type).reduce((m,s)=>Math.max(m,parseInt(String(s.num).replace(/\D/g,""))||0),0); return {pre:t.pre,n:mx+1}; }
 
@@ -11705,6 +11768,7 @@ async function pestFileHtml(m,{workers=[],execLogs=[],companyDocs=[],inline=fals
    ${H(4,"מיפוי המקום — תחנות ומלכודות")}
    ${stations.length?`<table><tr><th style="${th}">אזור</th><th style="${th}">מס׳</th><th style="${th}">סוג</th><th style="${th}">מיקום</th></tr>${stRows}</table>`:"<div>לא הוצבו תחנות</div>"}
    ${maps}
+   ${(m.stationHistory||[]).length?`<div style="font-weight:700;margin:12px 0 4px">🔄 היסטוריית שינויים במיפוי</div><table style="font-size:12px"><tr><th style="${th}">תאריך</th><th style="${th}">שינוי</th><th style="${th}">יומן ביצוע</th></tr>${m.stationHistory.slice().reverse().slice(0,60).map(c=>`<tr><td style="${td};white-space:nowrap">${fmtDate(c.date)}</td><td style="${td}">${esc(stChangeText(c,m))}</td><td style="${td}">${esc(c.docNum||"")}</td></tr>`).join("")}</table>`:""}
    ${H(5,"חומרי ההדברה בשימוש במקום")}
    ${mats.length?`<table style="font-size:12px"><tr><th style="${th}">תכשיר</th><th style="${th}">מס׳ רישום</th><th style="${th}">בעל הרישום</th><th style="${th}">סוג תכשיר</th><th style="${th}">חומר פעיל</th><th style="${th}">מיועד ל</th><th style="${th}">רישום בתוקף עד</th><th style="${th}">תווית / SDS</th></tr>${matRows.join("")}</table>
    <div style="font-size:11px;color:#555;margin-top:4px">כל התכשירים רשומים לשימוש מדבירים בהתאם לרשומות המשרד להגנת הסביבה. גיליונות הבטיחות (SDS) והתוויות מצורפים בקישורים / בנספח.</div>`:"<div>טרם נבחרו חומרים</div>"}
@@ -11789,7 +11853,7 @@ function PestFileModal({m,maintenance=[],workers=[],execLogs=[],setExecLogs=null
   const persist=()=>{ onSave({...m,fileMaterials:mats}); };
   const cur={...m,fileMaterials:mats};
   const sharePdf=async()=>{ persist(); setBusy("מכין PDF…"); try{ const html=await pestFileHtml(cur,{workers,execLogs,companyDocs:docs,inline:true}); const b=await htmlPdfBlob(html); const name="תיק הדברה - "+m.customerName+".pdf"; const file=new File([b],name,{type:"application/pdf"});
-      if(navigator.canShare&&navigator.canShare({files:[file]})) await navigator.share({files:[file],title:name}); else saveBlobAs(b,name); }catch(e){ if(e&&e.name!=="AbortError") alert("שגיאה: "+(e.message||e)); } setBusy(""); };
+      if(navigator.canShare&&navigator.canShare({files:[file]})) await navigator.share({files:[file],title:name}); else saveBlobAs(b,name); onSave({...m,fileMaterials:mats,fileSentAt:new Date().toISOString()}); }catch(e){ if(e&&e.name!=="AbortError") alert("שגיאה: "+(e.message||e)); } setBusy(""); };
   const fld={padding:"8px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:14,fontFamily:"inherit",boxSizing:"border-box"};
   const sec={background:"#fff",border:"1px solid #e2e8f0",borderRadius:12,padding:12,marginBottom:10};
   const [prev,setPrev]=useState(""); const [showPrev,setShowPrev]=useState(true);
@@ -11805,7 +11869,13 @@ function PestFileModal({m,maintenance=[],workers=[],execLogs=[],setExecLogs=null
   const hdr=(open,label,extra,onClick)=><button type="button" onClick={onClick} style={{width:"100%",display:"flex",alignItems:"center",gap:8,textAlign:"right",border:"none",background:"none",padding:0,cursor:"pointer",fontFamily:"inherit"}}><b style={{flex:1,fontSize:15}}>{label}</b>{extra}<span style={{color:"#64748b",fontSize:13}}>{open?"▲ סגור":"▼ פתח"}</span></button>;
   React.useEffect(()=>{ let on=true; const t=setTimeout(()=>{ pestFileHtml(cur,{workers,execLogs,companyDocs:docs}).then(h=>on&&setPrev(h)).catch(()=>{}); },300); return ()=>{on=false;clearTimeout(t);}; },[JSON.stringify(mats),docs.length]);
   const missing=[!(m.stations||[]).length&&"מיפוי תחנות",(m.zones||[]).some(z=>z.drawing&&z.drawing.draft)&&"🚧 מפה בבנייה (לא מוצגת ללקוח עד שתסמן שהיא מוכנה)",!mats.length&&"חומרים",mats.some(x=>!x.sds)&&"SDS לחלק מהחומרים",mats.some(x=>!x.label)&&"תווית לחלק מהחומרים",false].filter(Boolean);
+  const chgPending=m.fileChangedAt&&(!m.fileSentAt||m.fileSentAt<m.fileChangedAt);
   return <Modal title={"📁 תיק הדברה — "+m.customerName} onClose={()=>{persist();onClose();}} width={680}>
+    {chgPending&&<div style={{background:"#f5f3ff",border:"1.5px solid #a78bfa",borderRadius:12,padding:"10px 12px",marginBottom:10,fontSize:13.5,color:"#4c1d95"}}>
+      <b>🔄 המיפוי עודכן מיומן ביצוע ({fmtDate(String(m.fileChangedAt).slice(0,10))})</b>
+      <div style={{whiteSpace:"pre-wrap",fontSize:12.5,margin:"4px 0 6px"}}>{m.fileChangedNote||""}</div>
+      כדאי לשלוח ל{m.customerName} את התיק המעודכן (כפתור השיתוף למטה).
+      <button type="button" onClick={()=>onSave({...m,fileMaterials:mats,fileSentAt:new Date().toISOString()})} style={{marginRight:8,border:"1px solid #a78bfa",background:"#fff",color:"#5b21b6",borderRadius:8,padding:"3px 10px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>✓ כבר שלחתי</button></div>}
     <div className="h360-hint" style={{fontSize:13,color:"#475569",marginBottom:10}}>תיק דיגיטלי שנשאר אצל איש הקשר במקום: פרטי המקום והחברה, רישיונות המדבירים, היתרים וביטוח, מפת תחנות, רשימת החומרים עם מספר רישום, תווית ו-SDS, הוראות בטיחות ועזרה ראשונה, ויומן הביקורים. מתעדכן לבד אחרי כל ביקור.</div>
     {myLogs.length>0&&<div style={{...sec,padding:"8px 12px"}}>
       <div style={{fontWeight:800,fontSize:14,marginBottom:4}}>📋 ימי ביצוע שכבר נעשו ({myLogs.length})</div>
@@ -12308,7 +12378,7 @@ function Maintenance({maintenance,setMaintenance,customers,setCustomers,appointm
           <div style={{display:"flex",gap:6,marginBottom:8}}>
             <button type="button" onClick={()=>setHistFor(m)} style={{flex:1,border:`1px solid ${CLR.border}`,background:"#fff",borderRadius:8,padding:"6px",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>🕓 היסטוריה</button>
             <button type="button" onClick={()=>setReportFor(m)} style={{flex:1,border:`1px solid ${CLR.border}`,background:"#fff",borderRadius:8,padding:"6px",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>📄 דוח חודשי</button>
-            <button type="button" onClick={()=>setFileFor(m)} style={{flex:1,border:"none",background:"#1a5c3a",color:"#fff",borderRadius:8,padding:"6px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>📁 תיק הדברה</button>
+            <button type="button" onClick={()=>setFileFor(m)} style={{flex:1,border:"none",background:"#1a5c3a",color:"#fff",borderRadius:8,padding:"6px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>📁 תיק הדברה{m.fileChangedAt&&(!m.fileSentAt||m.fileSentAt<m.fileChangedAt)?" · 🔄 לשלוח שוב":""}</button>
           </div>
           <button type="button" onClick={()=>execForMaint(m)} style={{width:"100%",marginBottom:8,border:"1.5px solid #1a5c3a",background:"#f0fdf4",color:"#1a5c3a",borderRadius:8,padding:"7px",fontSize:13,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>📋 יומן ביצוע חדש למקום הזה</button>
           {(()=>{ const ls=maintLogs(m,execLogs).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))); return ls.length?<div style={{fontSize:12,color:"#475569",marginBottom:8,display:"flex",gap:4,flexWrap:"wrap",alignItems:"center"}}><b>📋 ימי ביצוע:</b>{ls.slice(0,5).map(l=><button key={l.id} type="button" onClick={()=>printExecLog(l)} title={"יומן ביצוע "+(l.docNum||"")} style={{border:"1px solid #bbf7d0",background:"#f0fdf4",color:"#166534",borderRadius:12,padding:"1px 8px",cursor:"pointer",fontFamily:"inherit",fontSize:12}}>{fmtDate(l.date)}</button>)}{ls.length>5&&<span>+{ls.length-5}</span>}</div>:null; })()}
@@ -12346,7 +12416,7 @@ function Maintenance({maintenance,setMaintenance,customers,setCustomers,appointm
         {visits.length===0?<div style={{color:CLR.muted,fontSize:13}}>אין ביקורים משובצים</div>:
           <div style={{display:"flex",flexDirection:"column",gap:4}}>{visits.slice(0,30).map(a=><div key={a.id} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"6px 10px",background:CLR.surface,borderRadius:8}}><span>{fmtDate(a.date)} {a.time||""}</span><span style={{color:CLR.muted}}>{a.workerName} · {a.status}</span></div>)}</div>}
       </Modal>;})()}
-    {fileFor&&<PestFileModal m={maintenance.find(x=>x.id===fileFor.id)||fileFor} maintenance={maintenance} workers={workers} execLogs={execLogs} setExecLogs={setExecLogs} onSave={nm=>setMaintenance(ms=>ms.map(x=>x.id===nm.id?{...x,fileMaterials:nm.fileMaterials}:x))} onClose={()=>setFileFor(null)} onNewExec={mm=>execForMaint(mm)}/>}
+    {fileFor&&<PestFileModal m={maintenance.find(x=>x.id===fileFor.id)||fileFor} maintenance={maintenance} workers={workers} execLogs={execLogs} setExecLogs={setExecLogs} onSave={nm=>setMaintenance(ms=>ms.map(x=>x.id===nm.id?{...x,fileMaterials:nm.fileMaterials,...(nm.fileSentAt?{fileSentAt:nm.fileSentAt}:{})}:x))} onClose={()=>setFileFor(null)} onNewExec={mm=>execForMaint(mm)}/>}
     {reportFor&&<Modal title={"📄 דוח חודשי — "+reportFor.customerName} onClose={()=>setReportFor(null)} width={420}>
       <Inp label="חודש" type="month" value={reportMonth} onChange={v=>setReportMonth(v)}/>
       <div style={{fontSize:13,color:CLR.muted,marginBottom:12}}>{maintLogs(reportFor,execLogs).filter(l=>String(l.date||"").startsWith(reportMonth)).length} ביקורים בחודש הזה</div>
@@ -15275,7 +15345,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "297";
+const APP_BUILD = "298";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15482,6 +15552,12 @@ function App(){
   // ── פריטים פעילים בלבד (מסנן deleted:true) ──
   const activeWorkers = React.useMemo(()=>activeOnly(workers),[workers]);
   window.__h360Maint=maintenance;
+  React.useEffect(()=>{ const h=e=>{ const log=e.detail&&e.detail.log; if(!log) return;
+    setMaintenance(ms=>ms.map(m=>{ if(String(m.id)!==String(log.maintenanceId)) return m; const done=new Set((m.stationHistory||[]).map(x=>x.id));
+      const todo=(log.stationChanges||[]).filter(c=>!done.has(c.id)); if(!todo.length) return m;
+      const hist=todo.map(c=>({...c,date:log.date||todayStr(),logId:log.id,docNum:log.docNum||"",by:log.workerName||"",at:new Date().toISOString()}));
+      return {...m,stations:stApply(m.stations,todo),stationHistory:[...(m.stationHistory||[]),...hist],fileChangedAt:new Date().toISOString(),fileChangedNote:todo.map(c=>stChangeText(c,m)).join("\n")}; })); };
+    window.addEventListener("h360stchg",h); return ()=>window.removeEventListener("h360stchg",h); },[]);
   // 💳 דיווחי תשלום מלקוחות — בדיקה כל 45 שניות (לא למדבירים)
   React.useEffect(()=>{ if(!authUser||authUser.role==="מדביר") return; payRepLoad(false); const t=setInterval(()=>payRepLoad(true),45000); return ()=>clearInterval(t); },[authUser&&authUser.id]);
   // 💾 גיבוי יומי אוטומטי (מנהל) + 📅 סנכרון מגוגל יומן כל 5 דקות
