@@ -22,6 +22,7 @@ Phone (<900px) = clean, minimal (extra actions behind +, explanations only with 
 | Instructions presets | `INSTR_BASE`, `INSTR_BY_PEST`, `INSTR_PETS`, `INSTR_BABY`, `INSTR_RODENT_BAIT` |
 | Exec log autosave | `ELDK` (localStorage `h360_eldraft_a<apptId>`/`l<logId>`/`new`), `elDraft` banner, `draftResume`/`draftDrop`; cleared in wrapped `onPreview` |
 | Station changes from exec log | `mapPending` (moved/added station on a contract with a map), `stApply`, `stChangeText`, `h360StApply` (event `h360stchg` → App updates `m.stations` + `m.stationHistory`, `fileChangedAt`/`fileSentAt`), ExecLogForm `stEdits`/`stEditBox`, `StLinkCtx` (rodent material ↔ boxes) |
+| Maintenance visit auto-close | App effect after `execLogs`: a log with `maintenanceId` (made from another appt / free note) closes the nearest open visit of that contract (in its window or ±14 days) → `status:"בוצע"`, `doneByLinkedLog`; `buildAlerts` maint alert starts on the planned day |
 | Monitoring findings | `MONITOR_SIGNS`, `monitorSigns`, `monitorText` |
 | Customer documents upload (links never break) | `uploadPdfBlob` → `docsPutOrQueue`/`docsPutVerified` (upload + HEAD check), offline queue `UPQ` (IndexedDB `h360_upq`), `upqFlush` (online/visible/45s), pill `#h360upq`; viewer `hadbara360-site/_src/gen/static/d/index.html` waits + auto-retries |
 | Send dialog phone | `SendModal` gathers phone from log, linked log, appt, customer (id or normalized name) and doc; typed phone fills a blank customer phone via `window.__h360CustPatch` |
