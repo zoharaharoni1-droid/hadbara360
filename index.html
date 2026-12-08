@@ -10876,6 +10876,20 @@ function GoLiveModal({finance,onClose}){
     <div style={{display:"flex",gap:8}}><Btn full disabled={busy} onClick={activate}>🚀 הפעל מצב רשמי</Btn><Btn v="ghost" onClick={onClose}>ביטול</Btn></div>
   </Modal>;
 }
+// 🔏 תזכורת קבועה במסך החשבוניות: מסמך רשמי שיצא בלי חתימה — חותמים על כולם כאן, בסיסמה אחת
+function UnsignedBanner({finance}){
+  const list=(finance||[]).filter(isDocRec).filter(f=>f.status!=="בוטל"&&!f.draftOnly&&docNeedsSig(f)&&!f.signedPath);
+  const [busy,setBusy]=useState("");
+  if(!list.length) return null;
+  const go=async()=>{ const pem=await sigEnsureUnlocked("חתימה על "+list.length+" מסמכים — הקלד את סיסמת החתימה (פעם אחת לכולם)"); if(!pem) return;
+    let ok=0,bad=[]; for(let i=0;i<list.length;i++){ const f=list[i]; setBusy("חותם "+(i+1)+" מתוך "+list.length+"…"); try{ await docPdfBlob({...f,originalAt:null}); ok++; }catch(e){ bad.push(f.docSeq||f.invoiceNum); } }
+    setBusy(""); alert(bad.length?"✅ נחתמו "+ok+". לא הצליח: "+bad.join(", ")+" — נסה שוב":"✅ כל "+ok+" המסמכים נחתמו ונשמרו כמקור חתום"); };
+  return <div style={{background:"#fef2f2",border:"1.5px solid #fca5a5",borderRadius:12,padding:"10px 12px",marginBottom:12,fontSize:14,color:"#991b1b"}}>
+    <div style={{fontWeight:800}}>🔏 {list.length===1?"מסמך רשמי אחד לא חתום":list.length+" מסמכים רשמיים לא חתומים"} דיגיטלית</div>
+    <div style={{fontSize:13,margin:"3px 0 8px"}}>{list.slice(0,8).map(f=>docTypeOf(f)+" "+(f.docSeq||f.invoiceNum)).join(" · ")}{list.length>8?" ועוד":""}</div>
+    {busy?<div style={{fontWeight:700,color:"#1a5c3a"}}>⏳ {busy}</div>:<button type="button" onClick={go} style={{width:"100%",padding:"11px",borderRadius:10,border:"none",background:"#1a5c3a",color:"#fff",fontWeight:800,fontSize:15,cursor:"pointer",fontFamily:"inherit"}}>🔏 חתום עכשיו על {list.length===1?"המסמך":"כולם"}</button>}
+  </div>;
+}
 function Invoices({finance,setFinance,customers,setCustomers,appointments,execLogs=[],setExecLogs,mineOnly=null}){ const wideX=useWide();
   const isMine=f=>!mineOnly||String(f.createdById)===String(mineOnly.id)||(!!mineOnly.workerName&&f.workerName===mineOnly.workerName);
   const [docReq,setDocReq]=useState(null); // {type,prefill}
@@ -11028,6 +11042,7 @@ function Invoices({finance,setFinance,customers,setCustomers,appointments,execLo
       {!mineOnly&&<Btn sm v="secondary" onClick={()=>setAcctRep(true)}>📤 דוח לרואה חשבון</Btn>}
       <Btn sm v="secondary" onClick={()=>exportInvoices(finance)}>📥 ייצא Excel</Btn>
     </div>
+    {!mineOnly&&isAdminUser()&&sigKey()&&<UnsignedBanner finance={finance}/>}
     {filtered.length===0&&<div style={{padding:24,textAlign:"center",color:CLR.muted,background:"#fff",border:"1px solid #e2e8f0",borderRadius:12}}>אין מסמכים</div>}
     <div className="h360-grid">
       {false&&<div style={{padding:24,textAlign:"center",color:CLR.muted,background:"#fff",border:"1px solid #e2e8f0",borderRadius:12}}>אין מסמכים</div>}
@@ -14887,8 +14902,18 @@ function AccountantReport({finance,onClose}){
   const unsignedDocs=audit.unsigned;
   const signAll=async()=>{ const pem=await sigEnsureUnlocked("חתימה על "+unsignedDocs.length+" מסמכים — הקלד את סיסמת החתימה (פעם אחת לכולם)"); if(!pem) return;
     let ok=0,bad=[]; for(let i=0;i<unsignedDocs.length;i++){ const f=unsignedDocs[i]; setSigning("חותם "+(i+1)+" מתוך "+unsignedDocs.length+"…"); try{ await docPdfBlob({...f,originalAt:null}); ok++; }catch(e){ bad.push(f.docSeq||f.invoiceNum); } }
-    setSigning(""); alert(bad.length?"✅ נחתמו "+ok+". לא הצליח: "+bad.join(", ")+" — נסה שוב":"✅ כל "+ok+" המסמכים נחתמו ונשמרו כמקור חתום"); };
-  const guard=()=>{ if(!audit.errors.length) return true; return confirm("🔎 נמצאו "+audit.errors.length+" בעיות בדוח:\n"+audit.errors.map(x=>"• "+x.t).join("\n")+"\n\nלהוציא את הדוח בכל זאת?"); };
+    setSigning(""); alert(bad.length?"✅ נחתמו "+ok+". לא הצליח: "+bad.join(", ")+" — נסה שוב":"✅ כל "+ok+" המסמכים נחתמו ונשמרו כמקור חתום"); return bad.length; };
+  // לפני שהדוח יוצא: מסמך רשמי לא חתום → מציעים לחתום על הכל כאן, בלחיצה אחת, בלי לצאת מהמסך
+  const guard=async()=>{
+    let signedNow=false;
+    if(unsignedDocs.length){
+      if(confirm("🔏 "+unsignedDocs.length+" מסמכים רשמיים בתקופה הזו עוד לא חתומים דיגיטלית:\n"+unsignedDocs.map(f=>"• "+docTypeOf(f)+" "+(f.docSeq||f.invoiceNum)).join("\n")+"\n\nלחתום עליהם עכשיו? (סיסמת חתימה אחת לכולם)")){
+        const bad=await signAll(); if(bad===undefined||bad>0) return false; signedNow=true;
+      } else if(!confirm("להוציא את הדוח בלי לחתום? רשויות המס דורשות שכל מסמך רשמי יהיה חתום.")) return false;
+    }
+    const rest=audit.errors.filter(x=>!(signedNow&&x.k==="sig"));
+    if(!rest.length) return true;
+    return confirm("🔎 נמצאו "+rest.length+" בעיות בדוח:\n"+rest.map(x=>"• "+x.t).join("\n")+"\n\nלהוציא את הדוח בכל זאת?"); };
   const fileBase="דוח לרואה חשבון "+from+" עד "+to;
   const csv=()=>{
     const head=["תאריך","סוג מסמך","מספר","לקוח","ח.פ / ת.ז לקוח","לפני מע״מ","מע״מ","סה״כ","אמצעי תשלום","מספר הקצאה","סטטוס","הופק ע״י","חתום דיגיטלית"];
@@ -14919,7 +14944,7 @@ function AccountantReport({finance,onClose}){
   };
   const run=async mode=>{
     if(!docs.length) return alert("אין מסמכים בתקופה הזו");
-    if(!guard()) return;
+    if(!(await guard())) return;
     try{
       if(mode==="csv"){ saveBlobAs(new Blob([csv()],{type:"text/csv;charset=utf-8"}),fileBase+".csv"); return; }
       setBusy("מתחיל…"); const blob=await makeZip(); const name=fileBase+".zip";
@@ -15399,7 +15424,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "301";
+const APP_BUILD = "302";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
