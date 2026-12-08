@@ -2046,7 +2046,7 @@ async function uploadExecLogPdf(log){
   return uploadPdfBlob(blob,String(log.docNum||log.id||"x"),log.date,execLogNiceName(log));
 }
 // 📱 נתוני המסמך לדף הצפייה בטלפון (hadbara360.co.il/d/) — טקסט גדול וברור, ו-PDF להורדה
-async function uploadDocData(doc,url){ if(!sb) return; const id=(String(url).split("?")[1]||"").replace(/[^0-9A-Za-z_-]/g,""); if(!id) return;
+async function uploadDocData(doc,url){ const id=(String(url).split("?")[1]||"").replace(/[^0-9A-Za-z_-]/g,""); if(!id) return;
   const T=DOC_TYPES[doc.docType]||{}; const c=doc.cust||{}; const V=VAT_RATE;
   const D={v:1,type:doc.docType,num:(doc.draft?"טיוטה ":"")+String(doc.docSeq||"").padStart(4,"0"),date:doc.date,draft:!!doc.draft,copy:!!doc.copy,refund:!!doc.refund,
     company:{name:COMPANY.name,legal:COMPANY.legalName||"",taxId:COMPANY.taxId||"",address:COMPANY.address||"",phone:COMPANY.phone||"",email:COMPANY.email||"",logo:LOGO_URL},
@@ -2059,20 +2059,48 @@ async function uploadDocData(doc,url){ if(!sb) return; const id=(String(url).spl
     alloc:doc.allocationNum||"",
     bank:!T.receipt&&doc.docType!=="חשבונית זיכוי"&&COMPANY.bank?{name:COMPANY.bank.name||"",code:COMPANY.bank.code||"",branch:COMPANY.bank.branch||"",account:COMPANY.bank.account||"",holder:COMPANY.bank.holder||""}:null};
   const body=JSON.stringify(D);
-  for(const [ext,ct] of [[".json","application/json"],["-data.pdf","application/pdf"]]){ try{ const r=await sb.storage.from('docs').upload(id+ext,new Blob([body],{type:ct}),{contentType:ct,upsert:false}); if(!r.error) return; }catch(_){} } }
+  for(const [ext,ct] of [[".json","application/json"],["-data.pdf","application/pdf"]]){ try{ const r=await sb.storage.from('docs').upload(id+ext,new Blob([body],{type:ct}),{contentType:ct,upsert:false}); if(!r.error) return; }catch(_){} }
+  // לא עלה (אין קליטה) — נשמר בטלפון ועולה אוטומטית אחר כך; דף הצפייה מציג בינתיים את ה-PDF
+  try{ await UPQ.put({path:id+".json",paths:[id+".json",id+"-data.pdf"],blob:new Blob([body],{type:"application/json"}),ct:"application/json",at:Date.now()}); upqNotify(); }catch(_){} }
+// ===== העלאת מסמכים ללקוח — בלי קישורים שבורים =====
+// כל מסמך מקבל קישור קבוע (hadbara360.co.il/d/?...). אם אין קליטה או שההעלאה נכשלה, הקובץ נשמר במכשיר (IndexedDB)
+// ועולה אוטומטית ברגע שיש חיבור — אותו קישור, כך שהקישור שכבר נשלח ללקוח מתחיל לעבוד לבד.
+const UPQ={db:null,
+  open(){ if(this.db) return Promise.resolve(this.db); return new Promise((res,rej)=>{ const r=indexedDB.open('h360_upq',1); r.onupgradeneeded=()=>{ r.result.createObjectStore('q',{keyPath:'path'}); }; r.onsuccess=()=>res(this.db=r.result); r.onerror=()=>rej(r.error); }); },
+  tx(mode,fn){ return this.open().then(db=>new Promise((res,rej)=>{ const t=db.transaction('q',mode); const st=t.objectStore('q'); let out; const rq=fn(st); if(rq) rq.onsuccess=()=>{ out=rq.result; }; t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); })); },
+  put(it){ return this.tx('readwrite',st=>st.put(it)); }, del(path){ return this.tx('readwrite',st=>st.delete(path)); }, all(){ return this.tx('readonly',st=>st.getAll()).then(a=>a||[]); }
+};
+async function docsExists(path){ if(!sb) return false; const pu=sb.storage.from('docs').getPublicUrl(path).data.publicUrl;
+  for(let k=0;k<3;k++){ try{ const r=await fetch(pu+"?t="+Date.now(),{method:"HEAD",cache:"no-store"}); if(r.ok) return true; }catch(_){} await new Promise(r=>setTimeout(r,700*(k+1))); } return false; }
+// מעלה ומוודא שהקובץ באמת נפתח מבחוץ
+async function docsPutVerified(paths,blob,ct){ if(!sb||navigator.onLine===false) return false;
+  for(const path of [].concat(paths)) for(let attempt=0;attempt<2;attempt++){
+    try{ const c=/\.pdf$/.test(path)?'application/pdf':ct; await Promise.race([sb.storage.from('docs').upload(path,blob,{contentType:c,upsert:attempt>0}),new Promise(r=>setTimeout(r,25000))]); }catch(_){}
+    if(await docsExists(path)) return true;
+    if(navigator.onLine===false) return false;
+  }
+  return false; }
+function upqNotify(){ UPQ.all().then(a=>{ const n=a.filter(x=>x.label).length; window.dispatchEvent(new CustomEvent('h360upq',{detail:n}));
+  let el=document.getElementById('h360upq'); if(!n){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement('button'); el.id='h360upq'; el.type='button'; el.onclick=()=>{ el.textContent='⏳ מנסה להעלות…'; upqFlush(); };
+    el.style.cssText='position:fixed;bottom:150px;left:12px;z-index:9998;background:#fff7ed;color:#9a3412;border:1.5px solid #fdba74;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;direction:rtl;box-shadow:0 4px 14px rgba(0,0,0,.12)'; document.body.appendChild(el); }
+  el.textContent='📤 '+n+(n===1?' מסמך ממתין':' מסמכים ממתינים')+' להעלאה · לחץ לנסות'; }).catch(()=>{}); }
+async function upqFlush(){ if(upqFlush.busy||!sb||navigator.onLine===false) return; upqFlush.busy=true;
+  try{ const items=await UPQ.all(); for(const it of items){ if(await docsPutVerified(it.paths||it.path,it.blob,it.ct)){ await UPQ.del(it.path); if(it.label) showToast("✅ "+it.label+" עלה — הקישור ללקוח עובד"); } } }catch(_){}
+  upqFlush.busy=false; upqNotify(); }
+try{ window.addEventListener('online',()=>setTimeout(upqFlush,1500)); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) upqFlush(); }); setInterval(upqFlush,45000); setTimeout(upqFlush,5000); }catch(_){}
+async function docsPutOrQueue(paths,blob,ct,label){
+  if(await docsPutVerified(paths,blob,ct)) return true;
+  try{ await UPQ.put({path:[].concat(paths)[0],paths:[].concat(paths),blob,ct,label,at:Date.now()}); upqNotify(); return "queued"; }catch(_){ return false; } }
 async function uploadPdfBlob(blob,numStr,date,niceName){
-  if(!sb) throw new Error('אין חיבור לשרת');
   const d=String(date||"").split("-"); const ds=d.length===3?d[2]+d[1]+d[0].slice(2):"";
   const rnd=Array.from(crypto.getRandomValues(new Uint8Array(8))).map(x=>"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"[x%56]).join("");
   const id=[String(numStr||"x").replace(/[^0-9A-Za-z]/g,""),ds,rnd].filter(Boolean).join("-");
-  // מעלים ומוודאים שהקובץ באמת זמין לפני ששולחים קישור ללקוח (קרה שקישור נשלח והקובץ לא נמצא)
-  for(let attempt=0;attempt<2;attempt++){
-    const pub=await sb.storage.from('docs').upload(id+".pdf",blob,{contentType:'application/pdf',upsert:attempt>0});
-    if(pub.error&&attempt===0&&!/exist|duplicate/i.test(String(pub.error.message||""))) break;
-    let ok=false;
-    for(let k=0;k<3&&!ok;k++){ try{ const pu=sb.storage.from('docs').getPublicUrl(id+".pdf").data.publicUrl; const r=await fetch(pu+"?t="+Date.now(),{method:"HEAD",cache:"no-store"}); ok=r.ok; }catch(_){} if(!ok) await new Promise(r=>setTimeout(r,800*(k+1))); }
-    if(ok) return {url:"hadbara360.co.il/d/?"+id,blob};
-  }
+  const res=await docsPutOrQueue(id+".pdf",blob,'application/pdf',niceName.replace(/\.pdf$/,""));
+  if(res==="queued") showToast("📶 אין חיבור יציב — המסמך נשמר בטלפון ויעלה לבד כשתחזור קליטה. הקישור ללקוח כבר תקין.");
+  if(res) return {url:"hadbara360.co.il/d/?"+id,blob,queued:res==="queued"};
+  // מכשיר בלי IndexedDB (נדיר מאוד) — הדרך הישנה
+  if(!sb) throw new Error('אין חיבור לשרת');
   const path=`execlogs/${id}.pdf`;
   const up=await sb.storage.from('contracts').upload(path,blob,{contentType:'application/pdf',upsert:false});
   if(up.error) throw up.error;
@@ -2314,9 +2342,14 @@ function SendModal({log:logIn,doc,phone,customers=[],saved,onClose}){
     return (window.__h360ExecLogs||[]).find(l=>l&&!l.deleted&&!l.draft&&ids.includes(String(l.id)))||null; },[]);
   const [withLog,setWithLog]=useState(()=>!!(linkedLog&&!linkedLog.sentAt));
   const log=logIn||(withLog?linkedLog:null);
-  const cid=(log&&log.customerId)||(doc&&doc.customerId);
-  const c=(customers||[]).find(x=>cid!=null&&String(x.id)===String(cid))||(customers||[]).find(x=>log&&x.name===log.clientName)||(customers||[]).find(x=>doc&&x.name===doc.customer)||{};
-  const opts=[...new Set([phone,log&&log.phone,c.phone,c.phone2,c.contactPhone,doc&&(doc.cust||{}).phone].map(x=>String(x||"").trim()).filter(Boolean))];
+  // הטלפון נאסף מכל מה שמקושר למסמך: יומן הביצוע, התור, כרטיס הלקוח (לפי מזהה או לפי שם) והמסמך עצמו
+  const appt=React.useMemo(()=>{ const id=(doc&&doc.apptId)||(logIn&&logIn.apptId)||(linkedLog&&linkedLog.apptId); return id!=null?(window.__h360Appts||[]).find(a=>a&&String(a.id)===String(id))||null:null; },[]);
+  const nm=x=>String(x||"").replace(/["'״׳]/g,"").replace(/\s+/g," ").trim();
+  const cid=(log&&log.customerId)||(doc&&doc.customerId)||(linkedLog&&linkedLog.customerId)||(appt&&appt.customerId);
+  const names=[log&&log.clientName,linkedLog&&linkedLog.clientName,doc&&doc.customer,doc&&doc.cust&&doc.cust.name,appt&&appt.customerName].map(nm).filter(Boolean);
+  const live=(customers||[]).filter(x=>x&&!x.deleted);
+  const c=live.find(x=>cid!=null&&String(x.id)===String(cid))||live.find(x=>names.includes(nm(x.name))||names.includes(nm(custDocName?custDocName(x):x.name)))||live.find(x=>x.contactName&&names.includes(nm(x.contactName)))||{};
+  const opts=[...new Set([phone,log&&log.phone,linkedLog&&linkedLog.phone,c.phone,c.phone2,c.contactPhone,appt&&appt.phone,doc&&(doc.cust||{}).phone].map(x=>String(x||"").trim()).filter(Boolean))];
   const [ph,setPh]=useState(opts[0]||""); const [em,setEm]=useState(c.email||(doc&&(doc.cust||{}).email)||""); const [other,setOther]=useState(!opts.length);
   const [ready,setReady]=useState(null); const [err,setErr]=useState(""); const [signTry,setSignTry]=useState(0);
   React.useEffect(()=>{ let off=false; (async()=>{ try{ if(doc&&docNeedsSig(doc)&&!sigUnlockedPem()&&sigKey()) await sigEnsureUnlocked(); setReady(null); setErr(""); const r=await prepareSendText(log,doc); if(!off) setReady(r); }catch(e){ if(off) return; setErr(e.message||String(e)); if(log&&!doc) setReady({text:execLogWAText(log),subject:"יומן ביצוע — "+COMPANY.name}); } })(); return ()=>{off=true;}; },[withLog,signTry]);
@@ -2326,7 +2359,8 @@ function SendModal({log:logIn,doc,phone,customers=[],saved,onClose}){
   const [rev,setRev]=useState(false);
   const withRev=t=>{ const add="⭐ אם הייתם מרוצים, נשמח מאוד לביקורת קצרה בגוגל — זה עוזר לנו מאוד:\n"+googleReviewUrl(); return t.includes("תודה רבה! 🙏")?t.replace("תודה רבה! 🙏",add+"\n\nתודה רבה! 🙏"):t+"\n\n"+add; };
   const L=ready?sendLinks(ph,em.trim(),rev&&log?{...ready,text:withRev(ready.text)}:ready):null;
-  const done=()=>{ try{ if(log) window.__h360MarkLogSent&&window.__h360MarkLogSent(log); if(doc) window.__h360MarkDocSent&&window.__h360MarkDocSent(doc); if(rev&&log) window.__h360MarkReview&&window.__h360MarkReview(log); }catch(_){} setTimeout(onClose,300); };
+  const done=()=>{ try{ const np=ph.replace(/\D/g,""); if(np.length>=9&&c.id!=null&&!String(c.phone||"").trim()&&window.__h360CustPatch) window.__h360CustPatch(c.id,{phone:ph.trim()}); }catch(_){}
+    try{ if(log) window.__h360MarkLogSent&&window.__h360MarkLogSent(log); if(doc) window.__h360MarkDocSent&&window.__h360MarkDocSent(doc); if(rev&&log) window.__h360MarkReview&&window.__h360MarkReview(log); }catch(_){} setTimeout(onClose,300); };
   const chBtn=(href,label,bg,fg,ok,need,extra={})=>ok&&L?<a href={href} target={/^https?:/.test(href)?"_blank":undefined} rel="noopener" onClick={done} style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,padding:"12px 10px",borderRadius:12,background:bg,color:fg,fontWeight:700,fontSize:15,textDecoration:"none",border:extra.border||"none"}}>{label}</a>
     :<button type="button" onClick={()=>alert(!L?"רגע — מכין את הקישור…":need)} style={{padding:"12px 10px",borderRadius:12,background:"#f1f5f9",color:"#94a3b8",fontWeight:700,fontSize:15,border:"none",fontFamily:"inherit",cursor:"pointer"}}>{label}</button>;
   const lab={fontSize:13,fontWeight:700,color:"#334155",display:"block",marginBottom:4};
@@ -2384,7 +2418,7 @@ function docPrefillFromLog(log,customers){
   const type=paid?"חשבונית מס/קבלה":log.paymentStatus==="office"?"חשבונית מס":"חשבון עסקה";
   // הפרטים שנרשמו ביומן גוברים על כרטיס הלקוח (למשל "ועד הבית …" בבניין משותף)
   const addr=[log.address||(c&&c.address)||"",log.unit&&!/בניין משותף/.test(t)?log.unit:""].filter(Boolean).join(" · ");
-  return {type,prefill:{fromLog:true,custId:c?c.id:null,custName:log.clientName||(c&&custDocName(c))||"",contactName:log.clientName?(log.contactName||""):((c&&c.contactName)||""),taxId:log.taxId||(c&&c.taxId)||"",address:addr,phone:log.phone||(c&&c.phone)||"",email:(c&&c.email)||"",apptId:log.apptId||"",execLogId:log.id,execDocNum:log.docNum||"",date:log.date&&log.date<=todayStr()?log.date:todayStr(),
+  return {type,prefill:{fromLog:true,custId:c?c.id:(log.customerId!=null?log.customerId:null),custName:log.clientName||(c&&custDocName(c))||"",contactName:log.clientName?(log.contactName||""):((c&&c.contactName)||""),taxId:log.taxId||(c&&c.taxId)||"",address:addr,phone:log.phone||(c&&c.phone)||"",email:(c&&c.email)||"",apptId:log.apptId||"",execLogId:log.id,execDocNum:log.docNum||"",date:log.date&&log.date<=todayStr()?log.date:todayStr(),
     inclVat:true,lines:[{desc,qty:"1",unit:"יח׳",price}],
     payments:paid?[{method:LOG_PAY_TO_DOC[log.paymentMethod]||"אחר",amount:String(log.paymentAmount||price),date:log.date||todayStr(),details:LOG_PAY_TO_DOC[log.paymentMethod]?{}:{note:log.paymentMethod||""}}]:[]}};
 }
@@ -15365,7 +15399,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "300";
+const APP_BUILD = "301";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15480,6 +15514,7 @@ function App(){
   const [customers,setCustomersRaw]=useLS("customers", []);
   // 🕘 היסטוריית שינויים בכל כרטיס לקוח — כל שמירה נרשמת (מה היה ← מה נהיה)
   const setCustomers=React.useCallback(v=>setCustomersRaw(prev=>addCustHist(prev,typeof v==="function"?v(prev):v)),[]);
+   React.useEffect(()=>{ window.__h360CustPatch=(id,patch)=>{ if(id==null||!patch) return; setCustomers(cs=>cs.map(c=>String(c.id)===String(id)?{...c,...patch,updatedAt:new Date().toISOString()}:c)); }; window.__h360Customers=customers; },[customers]);
   // שמות שכבר קיימים אצל לקוחות → המילוי החכם יזהה אותם בעתיד גם בלי "שם:" לפני
   React.useEffect(()=>{ try{ const L=new Set(); const bad=new Set(WA_CITIES);
     (customers||[]).forEach(c=>{ if(!c||c.deleted) return; [c.contactName,c.name,...((c.contacts||[]).map(x=>x&&x.name))].forEach(v=>{ const w=String(v||"").trim().split(/\s+/)[0]; if(/^[א-ת][א-ת'׳]{1,11}$/.test(w)&&!bad.has(w)&&!/^(?:ה|בית|גן|חברת|משרד|מסעדת|חנות|בע"?מ|עמותת|קבוצת|מרכז|מכון)/.test(w)) L.add(w.replace(/['׳"]/g,"'")); }); });
