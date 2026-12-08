@@ -921,8 +921,12 @@ function memPlan(logs,p,ptype,date){
   const level=memMode(use.map(l=>(l.pestLevels||{})[p]).filter(Boolean));
   const monitor=memMode(use.map(l=>(l.monitor||{})[p]).filter(a=>Array.isArray(a)&&a.length).map(a=>[...a].sort()));
   // חומרים + אזורים — רק מיומנים באותו סוג מקום (בדירה פנלים וניקוזים, בחצר — אחרת)
-  let materials=null; if(same.length||!ptype){ const ms=use.filter(l=>(l.materials||[]).length); const key=l=>JSON.stringify((l.materials||[]).map(m=>[String(m.name||"").trim(),m.method||"",[...(m.areas||[])].sort()]).sort());
-    const k=memMode(ms.map(key)); const src=ms.find(l=>key(l)===k); if(src) materials=JSON.parse(JSON.stringify(src.materials)).map(m=>{ const o={...m}; delete o.autoAreas; return o; }); }
+  // החומרים של היומן האחרון (לא "הנפוץ" ולא איחוד של כמה יומנים). עדיף יומן שבו זה היה המזיק היחיד מאותו סוג,
+  // ומיומן משולב (מכרסמים + תיקנים) — רק החומרים של הסוג הזה (רעל למכרסמים / חומר לחרקים)
+  let materials=null; if(same.length||!ptype){ const rod=isRodent([p]); const kindOf=m=>m.cat==="rodent"||m.method==="תחנת האכלה"||/מכרס|עכבר|חולד/.test(String(m.cat||"")+" "+String(m.method||""));
+    const ms=use.filter(l=>(l.materials||[]).some(m=>kindOf(m)===rod));
+    const solo=ms.find(l=>(l.pest||[]).filter(x=>isRodent([x])===rod).length===1); const src=solo||ms[0];
+    if(src) materials=JSON.parse(JSON.stringify(src.materials.filter(m=>kindOf(m)===rod))).map(m=>{ const o={...m}; delete o.autoAreas; return o; }); if(materials&&!materials.length) materials=null; }
   // אחריות: תאריך נשמר יחסית ("עד 1/4 בשנה שאחרי") ומחושב לפי תאריך היומן החדש
   const rel=l=>{ const w=String((l.warrantyMode==="per"||Object.values(l.warrantyByPest||{}).some(v=>String(v||"").trim())?(l.warrantyByPest||{})[p]:l.warranty)||"").trim(); if(!w) return null;
     if(isWarrDate(w)){ const off=parseInt(w.slice(0,4))-(parseInt(String(l.date||"").slice(0,4))||parseInt(w.slice(0,4))); return "@"+off+"@"+w.slice(5); } return w; };
@@ -2940,12 +2944,17 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
         const extra=(m.areas||[]).filter(a=>!areas.includes(a));
         const isOpen=openMat===m.name;
         const needDose=m.method!=="ג'ל"&&m.method!=="תחנת האכלה"&&!String(m.dose||"").trim(); const needBatch=!String(m.batch||"").trim();
-        if(!isOpen) return <div key={m.name+i} style={{display:"flex",alignItems:"center",gap:10,background:"#f8fafc",borderRadius:12,padding:"10px 12px",border:"1px solid "+(needDose||needBatch?"#fca5a5":CLR.border)}}>
+        if(!isOpen) return <div key={m.name+i} style={{background:"#f8fafc",borderRadius:12,padding:"10px 12px",border:"1px solid "+(needDose||needBatch?"#fca5a5":CLR.border)}}><div style={{display:"flex",alignItems:"center",gap:10}}>
           <button type="button" onClick={()=>setOpenMat(m.name)} style={{flex:1,minWidth:0,background:"none",border:"none",textAlign:"right",cursor:"pointer",fontFamily:"inherit",padding:0}}>
             <span style={{display:"block",fontWeight:800,fontSize:14,color:"#0f172a"}}>🧪 {m.name} <span style={{fontWeight:500,fontSize:12,color:CLR.muted}}>· {m.method||"ריסוס"}{stationsText(m)?" · "+stationsText(m):""}</span></span>
-            <span style={{display:"block",fontSize:12,color:needDose||needBatch?"#b91c1c":"#475569",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{needDose?"חסר מינון — לחץ למילוי":needBatch?"חסר מספר אצווה — לחץ למילוי":(m.dose||"")}{(m.areas||[]).length?" · "+m.areas.join(", "):""}</span>
+            <span style={{display:"block",fontSize:12,color:needDose||needBatch?"#b91c1c":"#475569",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{needDose?"חסר מינון — לחץ למילוי":needBatch?"חסר מספר אצווה — לחץ למילוי":(m.dose||"")}</span>
           </button>
           <button type="button" onClick={()=>setOpenMat(m.name)} style={{border:"1px solid #bfdbfe",background:"#fff",color:"#2563eb",borderRadius:8,padding:"6px 10px",fontSize:13,fontWeight:700,cursor:"pointer",flexShrink:0}}>ערוך</button>
+          <button type="button" onClick={()=>onChange(selected.filter((_,j)=>j!==i))} title="הסר חומר" style={{background:"none",border:"none",color:CLR.danger,cursor:"pointer",fontSize:17,flexShrink:0,padding:"0 2px"}}>✕</button>
+        </div>
+        {/* אזורי יישום — תמיד פתוחים: מוסיפים / מורידים בלי להיכנס ל"ערוך" */}
+        <div style={{padding:"8px 4px 2px"}}><div style={{fontSize:12,color:CLR.muted,fontWeight:700,marginBottom:4}}>📍 איפה — {m.name}</div>
+          <GridChoice items={[...areas,...extra]} isOn={a=>(m.areas||[]).includes(a)} onToggle={a=>toggleArea(m,a)} onOther={a=>{ if(!(m.areas||[]).includes(a)) toggleArea(m,a); }} otherLabel="נקודה אחרת" min={110} small limit={8}/></div>
         </div>;
         return <div key={m.name+i} style={{background:"#f8fafc",borderRadius:12,padding:"12px",border:"1.5px solid #93c5fd"}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -15429,7 +15438,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "305";
+const APP_BUILD = "306";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
