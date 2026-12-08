@@ -742,13 +742,16 @@ function buildAlerts({leads,appointments,user,maintenance}){ const today=todaySt
     if(a.maintenanceId!=null){ const w=apptWindow(a,maintenance)||{}; const from=w.from||a.date, to=w.to||a.date; if(from>today||(a.date&&a.date>today)) return; const l60=new Date(); l60.setDate(l60.getDate()-60); if(to<isoD(l60)) return;
       out.push({key:"maint:"+a.id,tab:"calendar",appt:a,icon:"🔁",title:"ביקור אחזקה בלי יומן ביצוע: "+(a.customerName||""),sub:(from!==to?"בין "+fmtDate(from)+" ל־"+fmtDate(to):fmtDate(from))+(to<today?" · ⚠️ עבר המועד":""),since:from,late:to<today}); return; }
     if(a.date<today&&a.date>=limIso) out.push({key:"job:"+a.id,tab:"calendar",appt:a,icon:"📋",title:"עבודה שעברה בלי יומן ביצוע: "+(a.customerName||""),sub:fmtDate(a.date)+(a.pestType?" · "+a.pestType:""),since:a.date,late:true}); });
-  return out.sort((x,y)=>String(x.since).localeCompare(String(y.since))); }
+  const off=(()=>{ try{ return JSON.parse(localStorage.getItem("h360_alert_off")||"{}"); }catch(e){ return {}; } })();
+  return out.filter(x=>!off[x.key]).sort((x,y)=>String(x.since).localeCompare(String(y.since))); }
+function alertOff(key){ try{ const o=JSON.parse(localStorage.getItem("h360_alert_off")||"{}"); o[key]=todayStr(); localStorage.setItem("h360_alert_off",JSON.stringify(o)); window.dispatchEvent(new Event("h360alertoff")); }catch(e){} }
 function AlertsModal({alerts,onGo,onClose}){
   return <Modal title={"🔔 מה עוד לא טופל ("+alerts.length+")"} onClose={onClose} width={560}>
     {!alerts.length?<div style={{textAlign:"center",padding:"24px 0",color:"#166534",fontWeight:700}}>✅ הכל מטופל</div>:
     <div style={{display:"flex",flexDirection:"column",gap:8}}>
-      {alerts.map(x=><button key={x.key} type="button" onClick={()=>onGo(x)} style={{display:"flex",gap:10,alignItems:"center",textAlign:"right",padding:"10px 12px",borderRadius:12,border:"1.5px solid "+(x.late?"#fca5a5":"#fde68a"),background:x.late?"#fef2f2":"#fffbeb",cursor:"pointer",fontFamily:"inherit"}}>
-        <span style={{fontSize:22}}>{x.icon}</span><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:14.5,color:"#0f172a"}}>{x.title}</b><span style={{fontSize:12.5,color:"#64748b"}}>{x.sub}</span></span><span style={{color:"#64748b"}}>←</span></button>)}
+      {alerts.map(x=><div key={x.key} style={{display:"flex",gap:6,alignItems:"stretch"}}><button type="button" onClick={()=>onGo(x)} style={{flex:1,display:"flex",gap:10,alignItems:"center",textAlign:"right",padding:"10px 12px",borderRadius:12,border:"1.5px solid "+(x.late?"#fca5a5":"#fde68a"),background:x.late?"#fef2f2":"#fffbeb",cursor:"pointer",fontFamily:"inherit"}}>
+        <span style={{fontSize:22}}>{x.icon}</span><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:14.5,color:"#0f172a"}}>{x.title}</b><span style={{fontSize:12.5,color:"#64748b"}}>{x.sub}</span></span><span style={{color:"#64748b"}}>←</span></button>
+        <button type="button" title="כבר טופל / לא רלוונטי — להפסיק להתריע" onClick={()=>{ if(confirm("להפסיק להתריע על זה?\n"+x.title)) alertOff(x.key); }} style={{flexShrink:0,width:46,borderRadius:12,border:"1.5px solid #cbd5e1",background:"#fff",cursor:"pointer",fontSize:12,fontWeight:700,color:"#475569",fontFamily:"inherit",lineHeight:1.2}}>✓<br/>טופל</button></div>)}
       <div className="h360-hint" style={{fontSize:12,color:"#64748b"}}>פריט יורד מהרשימה כשמטפלים בו: ליד — כשמשנים את הסטטוס שלו; ביקור / עבודה — כשנשמר יומן ביצוע (או מסמנים בוטל).</div>
     </div>}
   </Modal>; }
@@ -6681,7 +6684,8 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
     if(!w){ out.push(a0); return; } const a={...a0,timeWindow:ALL_DAY_TW,time:"07:00"}; out.push(a); // ביקור בחלון — "במהלך היום", לא בשעה מסוימת
     const d=new Date(w.from+"T12:00:00"); for(let i=0;i<40;i++){ const iso=isoD(d); if(iso>w.to) break; if(iso!==a.date&&d.getDay()!==6) out.push({...a,date:iso,_ghostOf:a.id}); d.setDate(d.getDate()+1); } }); return out; },[filtered0,maintenance]);
   // מה שעוד לא טופל — מהבהב 4 פעמים בכל כניסה ליומן
-  const calAlertIds=React.useMemo(()=>new Set(buildAlerts({leads:[],appointments,user:currentUser,maintenance}).filter(x=>x.appt).map(x=>x.appt.id)),[appointments,maintenance]);
+  const [alTick,setAlTick]=useState(0); React.useEffect(()=>{ const h=()=>setAlTick(t=>t+1); window.addEventListener("h360alertoff",h); return ()=>window.removeEventListener("h360alertoff",h); },[]);
+  const calAlertIds=React.useMemo(()=>new Set(buildAlerts({leads:[],appointments,user:currentUser,maintenance}).filter(x=>x.appt).map(x=>x.appt.id)),[appointments,maintenance,alTick]);
   const slotHour=t=>parseInt((t||"0").split(":")[0]);
   const atSlot=(iso,t)=>filtered.filter(a=>a.date===iso&&!isAllDay(a)&&slotHour(a.time)===slotHour(t));
   const allDayAt=iso=>filtered.filter(a=>a.date===iso&&isAllDay(a));
@@ -15424,7 +15428,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "303";
+const APP_BUILD = "304";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15609,7 +15613,8 @@ function App(){
 
   const [notes,setNotes]=useLS("notes", []);
   const [maintenance,setMaintenance]=useLS("maintenance", []);
-  const alerts=React.useMemo(()=>buildAlerts({leads,appointments,user,maintenance}),[leads,appointments,maintenance,user&&user.id,user&&user.role]);
+  const [alertTick,setAlertTick]=useState(0); React.useEffect(()=>{ const h=()=>setAlertTick(t=>t+1); window.addEventListener("h360alertoff",h); return ()=>window.removeEventListener("h360alertoff",h); },[]);
+  const alerts=React.useMemo(()=>buildAlerts({leads,appointments,user,maintenance}),[leads,appointments,maintenance,user&&user.id,user&&user.role,alertTick]);
   const alertByTab=React.useMemo(()=>{ const m={}; alerts.forEach(a=>{ m[a.tab]=(m[a.tab]||0)+1; if(a.key.startsWith("maint:")) m.maintenance=(m.maintenance||0)+1; }); return m; },[alerts]);
   const goAlert=x=>{ setShowAlerts(false); if(x.appt){ window.__h360CalOpen=x.appt.id; } setTab(x.tab); try{window.scrollTo(0,0);}catch(e){} };
   // כל מקום שנכנס לאחזקה / תיק הדברה — נכנס גם ל"לקוחות" (ומקושר אליו), כדי שיימצא בחיפוש וביומן ביצוע
@@ -15744,17 +15749,27 @@ function App(){
   const [execLogsAll,setExecLogs]=useLS("execLogs", []);
   window.__h360ExecLogs=execLogsAll;
   const execLogs = React.useMemo(()=>activeOnly(execLogsAll),[execLogsAll]);
-  // יומן ביצוע שמקושר לחוזה אחזקה (גם אם נעשה מתור אחר / מהערה ביומן) סוגר את ביקור האחזקה המתוכנן הקרוב — כדי שלא תישאר התראה "בלי יומן ביצוע"
-  React.useEffect(()=>{ const logs=execLogs.filter(l=>l&&!l.draft&&l.maintenanceId!=null&&l.date); if(!logs.length) return;
-    const dd=(x,y)=>Math.abs((new Date(x)-new Date(y))/864e5);
-    const linked=new Set(appointments.filter(a=>a&&a.executionLog&&a.executionLog.id!=null).map(a=>String(a.executionLog.id)));
-    const pick={};
-    logs.forEach(l=>{ if(linked.has(String(l.id))) return;
-      const own=l.apptId!=null?appointments.find(a=>String(a.id)===String(l.apptId)):null;
-      if(own&&String(own.maintenanceId)===String(l.maintenanceId)) return; // נעשה מתור האחזקה עצמו — נסגר כרגיל
-      const cand=appointments.filter(a=>a&&!a.deleted&&String(a.maintenanceId)===String(l.maintenanceId)&&!apptDone(a)&&!pick[a.id]).map(a=>{ const w=apptWindow(a,maintenance)||{from:a.date,to:a.date};
-        const inW=l.date>=w.from&&l.date<=w.to; return {a,inW,d:dd(a.date,l.date)}; }).filter(x=>x.inW||x.d<=14).sort((x,y)=>(y.inW-x.inW)||(x.d-y.d));
-      if(cand[0]) pick[cand[0].a.id]=l; });
+  // יומן ביצוע שנעשה מתור אחר או מהערה ביומן, וקשור לאותו לקוח / אותו חוזה אחזקה — סוגר את התור הפתוח שהוא בעצם ביצע,
+  // כדי שלא יישאר מהבהב "בלי יומן ביצוע". אחזקה: הביקור הקרוב בחלון שלו (או עד 14 יום). עבודה רגילה: תור פתוח של אותו לקוח בשבועיים שלפני היומן.
+  React.useEffect(()=>{ const logs=execLogs.filter(l=>l&&!l.draft&&l.date); if(!logs.length) return;
+    const dd=(x,y)=>(new Date(x)-new Date(y))/864e5; const byId={}; appointments.forEach(a=>{ if(a) byId[a.id]=a; });
+    const nm=x=>String(x||"").replace(/["'״׳]/g,"").replace(/\s+/g," ").trim();
+    const usedLog=new Set(); const pick={};
+    logs.forEach(l=>{
+      const own=l.apptId!=null?byId[l.apptId]:null;
+      // היומן כבר שייך לתור "אמיתי" של אותה עבודה — אין מה לסגור
+      if(own&&own.kind!=="free"&&!isPersonal(own)&&(l.maintenanceId==null||String(own.maintenanceId)===String(l.maintenanceId))) return;
+      if(appointments.some(a=>a&&a.kind!=="free"&&a.executionLog&&String(a.executionLog.id)===String(l.id))) return;
+      let cand=[];
+      if(l.maintenanceId!=null){
+        cand=appointments.filter(a=>a&&!a.deleted&&!pick[a.id]&&String(a.maintenanceId)===String(l.maintenanceId)&&!apptDone(a)).map(a=>{ const w=apptWindow(a,maintenance)||{from:a.date,to:a.date};
+          const inW=l.date>=w.from&&l.date<=w.to; return {a,inW,d:Math.abs(dd(a.date,l.date))}; }).filter(x=>x.inW||x.d<=14).sort((x,y)=>(y.inW-x.inW)||(x.d-y.d));
+      } else {
+        const sameC=a=>(l.customerId!=null&&String(a.customerId)===String(l.customerId))||(l.clientName&&nm(a.customerName)===nm(l.clientName));
+        cand=appointments.filter(a=>a&&!a.deleted&&!pick[a.id]&&a.kind!=="free"&&!isPersonal(a)&&a.maintenanceId==null&&!apptDone(a)&&a.date&&sameC(a)).map(a=>({a,d:dd(l.date,a.date)}))
+          .filter(x=>x.d>=-1&&x.d<=14).sort((x,y)=>Math.abs(x.d)-Math.abs(y.d));
+      }
+      if(cand[0]&&!usedLog.has(l.id)){ pick[cand[0].a.id]=l; usedLog.add(l.id); } });
     const ids=Object.keys(pick); if(!ids.length) return;
     setAppointments(as=>as.map(a=>pick[a.id]&&!apptDone(a)?{...a,status:"בוצע",executionLog:pick[a.id],doneByLinkedLog:true,updatedAt:new Date().toISOString()}:a));
   },[execLogs,appointments.length,maintenance]);
