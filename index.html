@@ -1401,7 +1401,7 @@ function scopeFromProperty(p){
 }
 const PROPERTY_TYPES = ["דירה","בית פרטי","בניין משותף","עסק","חנות","מחסן","משרד","מסעדה","גן ילדים","מוסד חינוך","מלון"];
 const FLOORS = ["","-4","-3","-2","-1","קרקע","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","מעל 20"];
-const ROOMS_OPTIONS = ["1","2","3","4","5","6","7","8","9","10+"];
+const ROOMS_OPTIONS = [{v:"",l:"— לא חובה"},"1","2","3","4","5","6","7","8","9","10+"];
 const BUILDING_NUMS = ["","..."].concat(Array.from({length:150},(_,i)=>String(i+1))).concat(["151+"]);
 const APT_NUMS = ["","..."].concat(Array.from({length:100},(_,i)=>String(i+1))).concat(["101+"]);
 const HOURS = Array.from({length:24},(_,i)=>[`${String(i).padStart(2,"0")}:00`,`${String(i).padStart(2,"0")}:30`]).flat();
@@ -3068,6 +3068,7 @@ function PlaceEditor({place,onChange}){
     <label style={lbl}>סוג המקום</label>
     <GridChoice items={[...(p.type?[p.type]:[]),...PLACE_TYPES.filter(t=>t!==p.type)]} isOn={t=>p.type===t} onToggle={t=>set("type",p.type===t?"":t)} onOther={t=>set("type",t)} otherLabel="אחר" min={96} small limit={4}/>
     {(unit||p.type==="בניין משותף")&&<button type="button" onClick={()=>setMore(m=>!m)} style={{marginTop:8,border:"none",background:"none",color:"#0369a1",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:0}}>{more?"− הסתר":"+ "+(unit?"חדרים, מפלסים, קומה":"קומות בבניין")}{!more&&detTxt?<span style={{color:"#64748b",fontWeight:500}}> ({detTxt})</span>:null}</button>}
+    {!more&&p.rooms&&<button type="button" onClick={()=>set("rooms","")} title="מספר חדרים לא יופיע ביומן" style={{marginTop:8,marginInlineStart:8,border:"1px solid #fecaca",background:"#fff5f5",color:"#b91c1c",borderRadius:14,fontSize:12,padding:"2px 9px",cursor:"pointer",fontFamily:"inherit"}}>✕ בלי מספר חדרים</button>}
     {more&&unit&&<div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginTop:10}}>
       <label><span style={lbl}>חדרים</span><select value={p.rooms||""} onChange={e=>set("rooms",e.target.value)} style={sel}><option value="">—</option>{["1","1.5","2","2.5","3","3.5","4","4.5","5","5.5","6","7","8","9","10"].map(o=><option key={o}>{o}</option>)}</select></label>
       <label><span style={lbl}>מפלסים</span><select value={p.levels||"1"} onChange={e=>set("levels",e.target.value)} style={sel}>{["1","2","3","4"].map(o=><option key={o}>{o}</option>)}</select></label>
@@ -3954,8 +3955,8 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
     workerLicense: initialData?.workerLicense || (initialData?.workerName?"":defaultWorker.licenseNum) || lic0.num || "",
     workerLicenseType: initialData?.workerLicenseType || (initialData?.workerName?"":(defaultWorker.licenseType || defaultWorker.license)) || lic0.type || "",
     extraWorkers:  initialData?.extraWorkers  || [],
-    place:         initialData?.place || (initialData?.scope&&!initialData?.place ? {type:"",rooms:"",levels:"1",floor:"",extras:initialData.scope} : placeFromProperty({...(customers.find(c=>String(c.id)===String(prefillAppt?.customerId))||{}),...Object.fromEntries(Object.entries(prefillAppt||{}).filter(([k,v])=>["propertyType","rooms","levels","floor","floors","hasYard","sewers","buildingAreas","underground"].includes(k)&&v!==undefined&&v!==""))})),
-    scope:         initialData?.scope || scopeFromProperty({...(customers.find(c=>String(c.id)===String(prefillAppt?.customerId))||{}),...Object.fromEntries(Object.entries(prefillAppt||{}).filter(([k,v])=>["propertyType","rooms","floor","floors","hasYard","sewers","buildingAreas","underground"].includes(k)&&v!==undefined&&v!==""))}),
+    place:         initialData?.place || (initialData?.scope&&!initialData?.place ? {type:"",rooms:"",levels:"1",floor:"",extras:initialData.scope} : placeFromProperty({...(customers.find(c=>String(c.id)===String(prefillAppt?.customerId))||{}),...Object.fromEntries(Object.entries(prefillAppt||{}).filter(([k,v])=>["propertyType","levels","floor","floors","hasYard","sewers","buildingAreas","underground"].includes(k)&&v!==undefined&&v!=="")),rooms:""})),
+    scope:         initialData?.scope || scopeFromProperty({...(customers.find(c=>String(c.id)===String(prefillAppt?.customerId))||{}),...Object.fromEntries(Object.entries(prefillAppt||{}).filter(([k,v])=>["propertyType","floor","floors","hasYard","sewers","buildingAreas","underground"].includes(k)&&v!==undefined&&v!=="")),rooms:""}),
   });
   const [scopeAdd,setScopeAdd]=useState("");
   const regAll=useRegProducts(); const TM_REF=React.useRef(null);
@@ -4235,7 +4236,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
         if(!c){ set("customerId",null); return; }
         const ST=["דירה","בית פרטי","בניין משותף","עסק","מסעדה","מפעל","גן ילדים","מחסן","אחר"];
         setF(x=>({...x,customerId:c.id,clientName:custDocName(c)||x.clientName,contactName:c.contactName||"",clientKind:c.contactName?"biz":"private",placeName:c.placeName||(c.contactName?c.name:""),docDraft:null,taxId:c.taxId||"",address:c.address?navAddr(c.address):x.address,unit:unitLine({floor:c.floor,aptNum:c.aptNum,entrance:c.entrance})||unitFromAddr(c.address)||x.unit,phone:c.phone?normILPhone(c.phone):x.phone,
-          structureType:ST.includes(c.propertyType)?c.propertyType:(x.structureType||""),scope:scopeFromProperty(c)}));
+          structureType:ST.includes(c.propertyType)?c.propertyType:(x.structureType||""),scope:scopeFromProperty({...c,rooms:""})}));
       };
   return <StLinkCtx.Provider value={stLink}><TplFocusCtx.Provider value={tplFocus}><CompactCtx.Provider value={logMode==="flat"}><div ref={elRef} onInputCapture={()=>{userTouched.current=true;}} onClickCapture={e=>{ if(!elDraft&&e.target.closest&&e.target.closest("button,input,label,select,textarea")) userTouched.current=true; }} style={{color:"#0f172a",paddingBottom:8}}>
     {elDraft&&<div style={{background:"#fffbeb",border:"2px solid #f59e0b",borderRadius:12,padding:"10px 12px",marginBottom:10}}>
@@ -8189,7 +8190,7 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
   const blankF=()=>({
     name:"",phone:"",email:"",
     city:"",street:"",buildingNum:"",aptNum:"",entrance:"",
-    propertyType:"דירה",rooms:"3",levels:"1",floors:"",sewers:"",hasYard:false,floor:"",
+    propertyType:"דירה",rooms:"",levels:"1",floors:"",sewers:"",hasYard:false,floor:"",
     parking:null, elevator:null, underground:"0", bizName:"", docName:"", docNameEdited:false, placeName:"", clientKind:"private", taxId:"", propertyNotes:"",
     status:"פעיל",notes:"",
     pests:[],customPest:"",price:"",source:"",
@@ -15428,7 +15429,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "304";
+const APP_BUILD = "305";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
