@@ -2868,15 +2868,19 @@ function GridChoice({items,isOn,onToggle,onOther,otherLabel="אחר",min=128,sma
 }
 // ── "איפה" לכל חומר: קבוצות מסודרות (בתוך המקום / בניין / חוץ וחצר / קן), שהמדביר מסדר בעצמו (localStorage h360_area_groups)
 const AREA_GROUPS_DEFAULT=[
-  {id:"in",name:"בתוך המקום",items:["פאנלים","צוקל","ניקוזים","אדני חלונות","ארונות שירות","מרפסת","חדרי רחצה","מטבח"]},
-  {id:"kit",name:"מטבח ונקודות פנימיות",items:["ארונות מטבח","מתחת לכיור","מאחורי מקרר/תנור","צירים","מנועי מוצרי חשמל","שקעים ומפסקים","סדקים ובקיעים","חללי קירות","תריסים"]},
-  {id:"bld",name:"בניין",items:["חדר מדרגות","פיר מעלית","חדר אשפה","מחסן","מקלט","חניה","גג"]},
-  {id:"out",name:"חוץ וחצר",items:["חצר","גינה","בורות ביוב","היקף המבנה","קירות סמוכים","ערוגות","אדניות","לאורך גדרות","מרזבים","מקווי מים","עץ","קיר חיצוני","מזגן"]},
+  {id:"in",name:"בתוך המקום",items:["פאנלים","צוקל","ניקוזים","אדני חלונות","מרפסת","חדרי רחצה","מטבח"]},
+  {id:"kit",name:"מטבח ונקודות פנימיות",items:["ארונות מטבח","מתחת לכיור","מאחורי מקרר/תנור","מנועי מוצרי חשמל","סדקים ובקיעים"]},
+  {id:"bld",name:"בניין",items:["חדר מדרגות","ארונות שירות","פיר מעלית","חדר אשפה","מחסן","מקלט","חניה","גג"]},
+  {id:"out",name:"חוץ וחצר",items:["חצר","גינה","בורות ביוב","היקף המבנה"]},
   {id:"nest",name:"קן",items:["אזור הקן","קן צרעות"]},
 ];
 function areaGroupsGet(){ try{ const g=JSON.parse(localStorage.getItem("h360_area_groups")||"null"); if(Array.isArray(g)&&g.length) return g; }catch(e){} return JSON.parse(JSON.stringify(AREA_GROUPS_DEFAULT)); }
-function areaGroupsSet(g){ try{ localStorage.setItem("h360_area_groups",JSON.stringify(g)); }catch(e){} try{ window.dispatchEvent(new Event("h360areagroups")); }catch(e){} }
-function useAreaGroups(){ const [g,setG]=useState(areaGroupsGet); React.useEffect(()=>{ const h=()=>setG(areaGroupsGet()); window.addEventListener("h360areagroups",h); return ()=>window.removeEventListener("h360areagroups",h); },[]); return g; }
+let __agT=null, __agLoaded=false;
+function areaGroupsSet(g){ try{ localStorage.setItem("h360_area_groups",JSON.stringify(g)); }catch(e){} try{ window.dispatchEvent(new Event("h360areagroups")); }catch(e){}
+  clearTimeout(__agT); __agT=setTimeout(async()=>{ try{ if(!sb) return; await sb.storage.from('contracts').upload("company/areagrp-"+String(Date.now()).padStart(15,"0")+".json",new Blob([JSON.stringify(g)],{type:"application/json"}),{contentType:"application/json",upsert:false}); }catch(e){} },2500); }
+async function areaGroupsLoad(){ if(__agLoaded||!sb) return; __agLoaded=true; try{ const {data}=await sb.storage.from('contracts').list('company',{limit:100,sortBy:{column:'name',order:'desc'}}); const f=(data||[]).filter(x=>/^areagrp-\d+\.json$/.test(x.name)).sort((a,b)=>b.name.localeCompare(a.name))[0]; if(!f) return;
+  const r=await sb.storage.from('contracts').download('company/'+f.name); if(r.error) return; const v=JSON.parse(await r.data.text()); if(Array.isArray(v)&&v.length){ localStorage.setItem("h360_area_groups",JSON.stringify(v)); window.dispatchEvent(new Event("h360areagroups")); } }catch(e){} }
+function useAreaGroups(){ const [g,setG]=useState(areaGroupsGet); React.useEffect(()=>{ areaGroupsLoad(); const h=()=>setG(areaGroupsGet()); window.addEventListener("h360areagroups",h); return ()=>window.removeEventListener("h360areagroups",h); },[]); return g; }
 // אילו קבוצות פתוחות מראש: לפי סוג המקום, "עם חצר", שיטת הטיפול, ומה שכבר מסומן
 function areaGroupsOpen(groups,{placeType,feats,method,sel}){ const o=new Set(); const t=String(placeType||"");
   if(/בניין/.test(t)) o.add("bld"); else o.add("in");
@@ -2892,6 +2896,7 @@ function AreaGroups({m,placeType,feats,onToggle}){
   const chip=(a)=>{ const on=sel.includes(a); return <button key={a} type="button" onClick={()=>onToggle(a)} style={{display:"inline-flex",alignItems:"center",gap:6,border:"1.5px solid "+(on?"#2563eb":"#e2e8f0"),background:on?"#eff6ff":"#fff",color:on?"#1e3a8a":"#334155",borderRadius:10,padding:"7px 10px",fontSize:14,fontWeight:on?800:500,cursor:"pointer",fontFamily:"inherit"}}><span style={{width:16,height:16,borderRadius:4,border:"1.5px solid "+(on?"#2563eb":"#94a3b8"),background:on?"#2563eb":"#fff",color:"#fff",fontSize:11,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{on?"✓":""}</span>{a}</button>; };
   const addTo=(gid)=>{ const v=txt.trim(); if(!v) return; const g2=groups.map(g=>g.id===gid&&!g.items.includes(v)?{...g,items:[...g.items,v]}:g); areaGroupsSet(g2); if(!sel.includes(v)) onToggle(v); setTxt(""); setAdding(null); };
   return <div>
+    <div style={{display:"flex",justifyContent:"flex-end",marginTop:-22,marginBottom:2}}><button type="button" onClick={()=>setEdit(true)} style={{border:"1px solid #cbd5e1",background:"#fff",color:"#334155",borderRadius:14,fontSize:12,fontWeight:700,padding:"3px 10px",cursor:"pointer",fontFamily:"inherit"}}>✏️ ערוך רשימה</button></div>
     {groups.map(g=>{ const isO=true; const n=g.items.filter(a=>sel.includes(a)).length;
       return <div key={g.id} style={{marginBottom:6}}>
         <div style={{display:"flex",alignItems:"center",gap:6,padding:"6px 0 4px",borderTop:"1px solid #eef2f7",marginTop:4}}><span style={{fontSize:13,fontWeight:800,color:"#334155"}}>{g.name}</span>{n?<span style={{fontSize:11,fontWeight:800,color:"#fff",background:"#2563eb",borderRadius:10,padding:"0 7px"}}>{n}</span>:null}</div>
@@ -2902,7 +2907,6 @@ function AreaGroups({m,placeType,feats,onToggle}){
         </div>}
       </div>; })}
     {loose.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:4}}>{loose.map(chip)}</div>}
-    <button type="button" onClick={()=>setEdit(true)} style={{marginTop:6,border:"none",background:"none",color:"#64748b",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:0}}>⚙️ לסדר את הרשימה</button>
     {edit&&<AreaGroupsEditor onClose={()=>setEdit(false)}/>}
   </div>;
 }
@@ -2911,8 +2915,8 @@ function AreaGroupsEditor({onClose}){
   const save=x=>{ setG(x); areaGroupsSet(x); };
   const mv=(arr,i,d)=>{ const j=i+d; if(j<0||j>=arr.length) return arr; const a=[...arr]; [a[i],a[j]]=[a[j],a[i]]; return a; };
   const btn={border:"1px solid #e2e8f0",background:"#fff",borderRadius:6,width:28,height:28,cursor:"pointer",fontSize:13,flexShrink:0};
-  return ReactDOM.createPortal(<div style={{position:"relative",zIndex:7000}}><Modal title="⚙️ סדר הנקודות ב״איפה״" onClose={onClose} width={520}>
-    <div style={{fontSize:13,color:CLR.muted,marginBottom:10}}>החצים מזיזים למעלה ולמטה. "העבר ל…" מעביר נקודה לקבוצה אחרת. השינויים נשמרים מיד, ויופיעו בכל החומרים.</div>
+  return ReactDOM.createPortal(<div style={{position:"relative",zIndex:7000}}><Modal title="✏️ עריכת רשימת ״איפה״" onClose={onClose} width={520}>
+    <div style={{fontSize:13,color:CLR.muted,marginBottom:10}}>✕ מסיר נקודה מהרשימה. ▲▼ מזיזים. "העבר ל…" מעביר לקבוצה אחרת. נשמר מיד, בכל החומרים ובכל המכשירים.</div>
     {g.map((grp,gi)=><div key={grp.id} style={{border:"1px solid #e2e8f0",borderRadius:12,padding:10,marginBottom:10,background:"#f8fafc"}}>
       <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:8}}>
         <input value={grp.name} onChange={e=>save(g.map((x,k)=>k===gi?{...x,name:e.target.value}:x))} style={{flex:1,minWidth:0,padding:"6px 8px",borderRadius:8,border:"1px solid #cbd5e1",fontSize:14,fontWeight:800,fontFamily:"inherit"}}/>
@@ -15517,7 +15521,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "311";
+const APP_BUILD = "312";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
