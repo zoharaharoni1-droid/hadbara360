@@ -2866,12 +2866,82 @@ function GridChoice({items,isOn,onToggle,onOther,otherLabel="אחר",min=128,sma
     </div>}
   </div>;
 }
+// ── "איפה" לכל חומר: קבוצות מסודרות (בתוך המקום / בניין / חוץ וחצר / קן), שהמדביר מסדר בעצמו (localStorage h360_area_groups)
+const AREA_GROUPS_DEFAULT=[
+  {id:"in",name:"בתוך המקום",items:["פאנלים","צוקל","ניקוזים","אדני חלונות","ארונות שירות","מרפסת","חדרי רחצה","מטבח"]},
+  {id:"kit",name:"מטבח ונקודות פנימיות",items:["ארונות מטבח","מתחת לכיור","מאחורי מקרר/תנור","צירים","מנועי מוצרי חשמל","שקעים ומפסקים","סדקים ובקיעים","חללי קירות","תריסים"]},
+  {id:"bld",name:"בניין",items:["חדר מדרגות","פיר מעלית","חדר אשפה","מחסן","מקלט","חניה","גג"]},
+  {id:"out",name:"חוץ וחצר",items:["חצר","גינה","בורות ביוב","היקף המבנה","קירות סמוכים","ערוגות","אדניות","לאורך גדרות","מרזבים","מקווי מים","עץ","קיר חיצוני","מזגן"]},
+  {id:"nest",name:"קן",items:["אזור הקן","קן צרעות"]},
+];
+function areaGroupsGet(){ try{ const g=JSON.parse(localStorage.getItem("h360_area_groups")||"null"); if(Array.isArray(g)&&g.length) return g; }catch(e){} return JSON.parse(JSON.stringify(AREA_GROUPS_DEFAULT)); }
+function areaGroupsSet(g){ try{ localStorage.setItem("h360_area_groups",JSON.stringify(g)); }catch(e){} try{ window.dispatchEvent(new Event("h360areagroups")); }catch(e){} }
+function useAreaGroups(){ const [g,setG]=useState(areaGroupsGet); React.useEffect(()=>{ const h=()=>setG(areaGroupsGet()); window.addEventListener("h360areagroups",h); return ()=>window.removeEventListener("h360areagroups",h); },[]); return g; }
+// אילו קבוצות פתוחות מראש: לפי סוג המקום, "עם חצר", שיטת הטיפול, ומה שכבר מסומן
+function areaGroupsOpen(groups,{placeType,feats,method,sel}){ const o=new Set(); const t=String(placeType||"");
+  if(/בניין/.test(t)) o.add("bld"); else o.add("in");
+  if((feats||[]).length||/בית פרטי|חצר/.test(t)||["תחנת האכלה","פיזור גרגירים","ערפול"].includes(method)) o.add("out");
+  if(["השמדת קן","אבקה"].includes(method)) o.add("nest");
+  if(method==="ג'ל"||method==="אבקה") o.add("kit");
+  groups.forEach(g=>{ if(g.items.some(a=>(sel||[]).includes(a))) o.add(g.id); }); return o; }
+function AreaGroups({m,placeType,feats,onToggle}){
+  const groups=useAreaGroups(); const sel=m.areas||[];
+  const [open,setOpen]=useState(()=>areaGroupsOpen(groups,{placeType,feats,method:m.method,sel}));
+  const [edit,setEdit]=useState(false); const [adding,setAdding]=useState(null); const [txt,setTxt]=useState("");
+  const known=new Set(groups.flatMap(g=>g.items)); const loose=sel.filter(a=>!known.has(a));
+  const chip=(a)=>{ const on=sel.includes(a); return <button key={a} type="button" onClick={()=>onToggle(a)} style={{display:"inline-flex",alignItems:"center",gap:6,border:"1.5px solid "+(on?"#2563eb":"#e2e8f0"),background:on?"#eff6ff":"#fff",color:on?"#1e3a8a":"#334155",borderRadius:10,padding:"7px 10px",fontSize:14,fontWeight:on?800:500,cursor:"pointer",fontFamily:"inherit"}}><span style={{width:16,height:16,borderRadius:4,border:"1.5px solid "+(on?"#2563eb":"#94a3b8"),background:on?"#2563eb":"#fff",color:"#fff",fontSize:11,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{on?"✓":""}</span>{a}</button>; };
+  const addTo=(gid)=>{ const v=txt.trim(); if(!v) return; const g2=groups.map(g=>g.id===gid&&!g.items.includes(v)?{...g,items:[...g.items,v]}:g); areaGroupsSet(g2); if(!sel.includes(v)) onToggle(v); setTxt(""); setAdding(null); };
+  return <div>
+    {groups.map(g=>{ const isO=open.has(g.id); const n=g.items.filter(a=>sel.includes(a)).length;
+      return <div key={g.id} style={{marginBottom:6}}>
+        <button type="button" onClick={()=>setOpen(o=>{ const x=new Set(o); x.has(g.id)?x.delete(g.id):x.add(g.id); return x; })} style={{display:"flex",alignItems:"center",gap:6,width:"100%",border:"none",background:"none",padding:"4px 0",cursor:"pointer",fontFamily:"inherit",textAlign:"right"}}>
+          <span style={{fontSize:12,color:"#64748b",width:12}}>{isO?"▾":"◂"}</span><span style={{fontSize:13,fontWeight:800,color:"#334155"}}>{g.name}</span>{n?<span style={{fontSize:11,fontWeight:800,color:"#fff",background:"#2563eb",borderRadius:10,padding:"0 7px"}}>{n}</span>:null}</button>
+        {isO&&<div style={{display:"flex",flexWrap:"wrap",gap:6,paddingInlineStart:18}}>
+          {g.items.map(chip)}
+          {adding===g.id?<span style={{display:"inline-flex",gap:4}}><input autoFocus value={txt} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter"){ e.preventDefault(); addTo(g.id); } }} placeholder="נקודה חדשה" style={{width:120,padding:"6px 8px",borderRadius:8,border:"1.5px solid #93c5fd",fontSize:14,fontFamily:"inherit"}}/><button type="button" onClick={()=>addTo(g.id)} style={{border:"none",background:"#2563eb",color:"#fff",borderRadius:8,padding:"0 10px",fontWeight:700,cursor:"pointer"}}>הוסף</button></span>
+            :<button type="button" onClick={()=>{ setAdding(g.id); setTxt(""); }} style={{border:"1.5px dashed #93c5fd",background:"#fff",color:"#2563eb",borderRadius:10,padding:"7px 10px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>+ הוסף</button>}
+        </div>}
+      </div>; })}
+    {loose.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:4}}>{loose.map(chip)}</div>}
+    <button type="button" onClick={()=>setEdit(true)} style={{marginTop:6,border:"none",background:"none",color:"#64748b",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:0}}>⚙️ לסדר את הרשימה</button>
+    {edit&&<AreaGroupsEditor onClose={()=>setEdit(false)}/>}
+  </div>;
+}
+function AreaGroupsEditor({onClose}){
+  const [g,setG]=useState(areaGroupsGet); const [nw,setNw]=useState({});
+  const save=x=>{ setG(x); areaGroupsSet(x); };
+  const mv=(arr,i,d)=>{ const j=i+d; if(j<0||j>=arr.length) return arr; const a=[...arr]; [a[i],a[j]]=[a[j],a[i]]; return a; };
+  const btn={border:"1px solid #e2e8f0",background:"#fff",borderRadius:6,width:28,height:28,cursor:"pointer",fontSize:13,flexShrink:0};
+  return ReactDOM.createPortal(<div style={{position:"relative",zIndex:7000}}><Modal title="⚙️ סדר הנקודות ב״איפה״" onClose={onClose} width={520}>
+    <div style={{fontSize:13,color:CLR.muted,marginBottom:10}}>החצים מזיזים למעלה ולמטה. "העבר ל…" מעביר נקודה לקבוצה אחרת. השינויים נשמרים מיד, ויופיעו בכל החומרים.</div>
+    {g.map((grp,gi)=><div key={grp.id} style={{border:"1px solid #e2e8f0",borderRadius:12,padding:10,marginBottom:10,background:"#f8fafc"}}>
+      <div style={{display:"flex",gap:6,alignItems:"center",marginBottom:8}}>
+        <input value={grp.name} onChange={e=>save(g.map((x,k)=>k===gi?{...x,name:e.target.value}:x))} style={{flex:1,minWidth:0,padding:"6px 8px",borderRadius:8,border:"1px solid #cbd5e1",fontSize:14,fontWeight:800,fontFamily:"inherit"}}/>
+        <button type="button" title="קבוצה למעלה" onClick={()=>save(mv(g,gi,-1))} style={btn}>▲</button><button type="button" title="קבוצה למטה" onClick={()=>save(mv(g,gi,1))} style={btn}>▼</button>
+      </div>
+      {grp.items.map((a,ii)=><div key={a} style={{display:"flex",gap:6,alignItems:"center",padding:"3px 0"}}>
+        <span style={{flex:1,minWidth:0,fontSize:14}}>{a}</span>
+        <button type="button" onClick={()=>save(g.map((x,k)=>k===gi?{...x,items:mv(x.items,ii,-1)}:x))} style={btn}>▲</button>
+        <button type="button" onClick={()=>save(g.map((x,k)=>k===gi?{...x,items:mv(x.items,ii,1)}:x))} style={btn}>▼</button>
+        <select value="" onChange={e=>{ const to=e.target.value; if(!to) return; save(g.map(x=>x.id===grp.id?{...x,items:x.items.filter(y=>y!==a)}:x.id===to?{...x,items:[...x.items.filter(y=>y!==a),a]}:x)); }} style={{width:92,padding:"4px",borderRadius:6,border:"1px solid #cbd5e1",fontSize:12,fontFamily:"inherit"}}><option value="">העבר ל…</option>{g.filter(x=>x.id!==grp.id).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        <button type="button" title="הסר מהרשימה" onClick={()=>save(g.map((x,k)=>k===gi?{...x,items:x.items.filter(y=>y!==a)}:x))} style={{...btn,color:CLR.danger}}>✕</button>
+      </div>)}
+      <div style={{display:"flex",gap:6,marginTop:6}}><input value={nw[grp.id]||""} onChange={e=>setNw({...nw,[grp.id]:e.target.value})} placeholder="נקודה חדשה (למשל: מתחת למקרר)" style={{flex:1,minWidth:0,padding:"6px 8px",borderRadius:8,border:"1px solid #cbd5e1",fontSize:13,fontFamily:"inherit"}}/>
+        <button type="button" onClick={()=>{ const v=String(nw[grp.id]||"").trim(); if(!v) return; save(g.map((x,k)=>k===gi&&!x.items.includes(v)?{...x,items:[...x.items,v]}:x)); setNw({...nw,[grp.id]:""}); }} style={{border:"none",background:"#2563eb",color:"#fff",borderRadius:8,padding:"0 12px",fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>הוסף</button></div>
+    </div>)}
+    <div style={{display:"flex",gap:8}}>
+      <button type="button" onClick={()=>{ const name=prompt("שם הקבוצה החדשה:"); if(name&&name.trim()) save([...g,{id:"g"+Date.now(),name:name.trim(),items:[]}]); }} style={{flex:1,padding:"9px",borderRadius:10,border:"1.5px dashed #93c5fd",background:"#fff",color:"#2563eb",fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>+ קבוצה חדשה</button>
+      <button type="button" onClick={()=>{ if(confirm("להחזיר את הרשימה לברירת המחדל?")) save(JSON.parse(JSON.stringify(AREA_GROUPS_DEFAULT))); }} style={{padding:"9px 12px",borderRadius:10,border:"1px solid #e2e8f0",background:"#fff",color:"#64748b",fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>ברירת מחדל</button>
+    </div>
+    <button type="button" onClick={onClose} style={{width:"100%",marginTop:10,padding:"10px",borderRadius:10,border:"none",background:"#16a34a",color:"#fff",fontWeight:800,fontSize:15,cursor:"pointer",fontFamily:"inherit"}}>✓ סיום</button>
+  </Modal></div>,document.body);
+}
 // מה יש במקום (מהכרטיס "המקום המטופל") → אילו "איפה" להציג ראשונים בכל חומר
 const FEAT_AREAS={"חצר / גינה":["חצר","גינה"],"בורות ביוב":["בורות ביוב"],"חדר מדרגות":["חדר מדרגות"],"מחסן":["מחסן"],"חניון":["חניה","חניון"],"חדר אשפה":["חדר אשפה"],"גג":["גג"],"מרפסת":["מרפסת"],"מקלט":["מקלט"]};
 const OUT_METHODS=["ריסוס","תחנת האכלה","ערפול","פיזור גרגירים"];
 function areasForMat(method,feats){ const base=APPLY_AREAS[method]||DEFAULT_AREAS; const pref=[]; (feats||[]).forEach(f=>(FEAT_AREAS[f]||[f]).forEach(a=>{ if(base.includes(a)||OUT_METHODS.includes(method||"ריסוס")) pref.push(a); }));
   const P=[...new Set(pref)]; return [...P,...base.filter(a=>!P.includes(a))]; }
-function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[],placeFeats=[]}){
+function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[],placeFeats=[],placeType=""}){
   const stLk=React.useContext(StLinkCtx);
   const reg=useRegProducts();
   const [q,setQ]=useState("");
@@ -2960,7 +3030,7 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
         </div>
         {/* אזורי יישום — תמיד פתוחים: מוסיפים / מורידים בלי להיכנס ל"ערוך" */}
         <div style={{padding:"8px 4px 2px"}}><div style={{fontSize:12,color:CLR.muted,fontWeight:700,marginBottom:4}}>📍 איפה — {m.name}</div>
-          <GridChoice items={[...areas,...extra]} isOn={a=>(m.areas||[]).includes(a)} onToggle={a=>toggleArea(m,a)} onOther={a=>{ if(!(m.areas||[]).includes(a)) toggleArea(m,a); }} otherLabel="נקודה אחרת" min={110} small limit={8}/></div>
+          <AreaGroups m={m} placeType={placeType} feats={placeFeats} onToggle={a=>toggleArea(m,a)}/></div>
         </div>;
         return <div key={m.name+i} style={{background:"#f8fafc",borderRadius:12,padding:"12px",border:"1.5px solid #93c5fd"}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
@@ -3019,7 +3089,7 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
               {legacyOnly&&<div style={{fontSize:12,color:"#64748b"}}>ביומן הביצוע הקודם נרשמו {m.stations} תחנות</div>}
             </div>; })()}
           <div style={{fontSize:13,color:CLR.muted,marginBottom:6,fontWeight:600}}>אזורי יישום</div>
-          <GridChoice items={[...areas,...extra]} isOn={a=>(m.areas||[]).includes(a)} onToggle={a=>toggleArea(m,a)} onOther={a=>{ if(!(m.areas||[]).includes(a)) toggleArea(m,a); }} otherLabel="אזור אחר" min={118} small limit={6}/>
+          <AreaGroups m={m} placeType={placeType} feats={placeFeats} onToggle={a=>toggleArea(m,a)}/>
           <button type="button" onClick={()=>setOpenMat(null)} style={{width:"100%",marginTop:10,padding:"9px",borderRadius:10,border:"1px solid #bfdbfe",background:"#fff",color:"#2563eb",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>✓ סגור חומר</button>
         </div>;
       })}
@@ -4357,7 +4427,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
     </div>)}
     {(f.exterminate||f.materials.length>0)&&sec("chem","🧪","חומרי הדברה",f.materials.map(m=>m.name).join(", ")||(f.devices.length?"ללא חומר — מוצרי הדברה בלבד":""),missingBatch.length?"req":(f.materials.length?"ok":(f.devices.length||!f.exterminate?"opt":"req")),<>
     <div style={{marginBottom:14}}>
-      <ChemPicker selected={f.materials} onChange={v=>set("materials",v)} placeFeats={(f.place||{}).extras||[]} treatMethod={TREAT_METHOD} memory={chemMem} mine={[...new Set([...kit.map(k=>k.name),...myChemicals(execLogs, f.workerName)])]} pests={allPests}/>
+      <ChemPicker selected={f.materials} onChange={v=>set("materials",v)} placeFeats={(f.place||{}).extras||[]} placeType={(f.place||{}).type||""} treatMethod={TREAT_METHOD} memory={chemMem} mine={[...new Set([...kit.map(k=>k.name),...myChemicals(execLogs, f.workerName)])]} pests={allPests}/>
     </div>
 
     </>)}
@@ -15448,7 +15518,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "309";
+const APP_BUILD = "310";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
