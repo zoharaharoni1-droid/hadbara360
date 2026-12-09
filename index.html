@@ -3069,8 +3069,9 @@ function placeToScope(pl,unitTxt){ if(!pl) return []; const out=[]; const t=pl.t
     if(t==="בניין משותף"&&pl.floors) main+=" · "+pl.floors+" קומות";
     if(unit&&parseInt(pl.levels)>1) main+=" · "+pl.levels+" מפלסים";
     if(unit&&pl.floor&&!/קומ/.test(unitTxt||"")) main+=" · "+(pl.floor==="קרקע"?"קומת קרקע":"קומה "+pl.floor);
+    if((pl.extras||[]).includes("חצר / גינה")) main+=" · עם חצר";
     out.push(main); }
-  if((pl.extras||[]).length) out.push((t?"כולל: ":"")+pl.extras.join(", ")); return out; }
+  const ex=(pl.extras||[]).filter(x=>t?x!=="חצר / גינה":true); if(ex.length) out.push((t?"כולל: ":"")+ex.join(", ")); return out; }
 function PlaceEditor({place,onChange}){
   const p=place||{}; const set=(k,v)=>onChange({...p,[k]:v}); const unit=p.type==="דירה"||p.type==="בית פרטי";
   // חדרים / מפלסים / קומה — שייכים להזמנת העבודה; ביומן הביצוע מוסתרים מאחורי "+"
@@ -3079,7 +3080,7 @@ function PlaceEditor({place,onChange}){
   const lbl={display:"block",fontSize:12,color:CLR.muted,fontWeight:600,marginBottom:3};
   const extras=p.extras||[];
   return <div>
-    {!React.useContext(CompactCtx)&&<div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:8}}>כאן מסמנים מה המקום ומה יש בו (למשל דירה עם חצר). איפה שמת כל חומר — מסמנים ב"איפה" שמתחת לחומר. תיבות ומלכודות — במיקום של כל מוצר.</div>}
+    {!React.useContext(CompactCtx)&&<div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:8}}>כאן מסמנים מה המקום (ואם יש חצר). איפה שמת כל חומר — בורות ביוב, ניקוזים, פנלים — מסמנים ב"איפה" שמתחת לחומר.</div>}
     <label style={lbl}>סוג המקום</label>
     <GridChoice items={[...(p.type?[p.type]:[]),...PLACE_TYPES.filter(t=>t!==p.type)]} isOn={t=>p.type===t} onToggle={t=>set("type",p.type===t?"":t)} onOther={t=>set("type",t)} otherLabel="אחר" min={96} small limit={4}/>
     {(unit||p.type==="בניין משותף")&&<button type="button" onClick={()=>setMore(m=>!m)} style={{marginTop:10,border:"1.5px solid #7dd3fc",background:"#f0f9ff",color:"#0369a1",borderRadius:20,fontSize:14,fontWeight:800,cursor:"pointer",fontFamily:"inherit",padding:"6px 14px"}}>{more?"− הסתר":"＋ "+(unit?"חדרים ומפלסים":"קומות בבניין")}{!more&&detTxt?<span style={{color:"#475569",fontWeight:600}}> ({detTxt})</span>:null}</button>}
@@ -3089,8 +3090,12 @@ function PlaceEditor({place,onChange}){
       <label><span style={lbl}>מפלסים</span><select value={p.levels||"1"} onChange={e=>set("levels",e.target.value)} style={sel}>{["1","2","3","4"].map(o=><option key={o}>{o}</option>)}</select></label>
     </div>}
     {more&&p.type==="בניין משותף"&&<div style={{marginTop:10,maxWidth:160}}><label><span style={lbl}>קומות בבניין</span><select value={p.floors||""} onChange={e=>set("floors",e.target.value)} style={sel}><option value="">—</option>{Array.from({length:30},(_,i)=>String(i+1)).map(o=><option key={o}>{o}</option>)}</select></label></div>}
-    <label style={{...lbl,marginTop:12}}>מה יש במקום</label>
-    <GridChoice items={[...PLACE_EXTRAS,...extras.filter(x=>!PLACE_EXTRAS.includes(x))]} isOn={x=>extras.includes(x)} onToggle={x=>set("extras",extras.includes(x)?extras.filter(y=>y!==x):[...extras,x])} onOther={x=>{ if(!extras.includes(x)) set("extras",[...extras,x]); }} otherLabel="אחר" min={110} small limit={4}/>
+    {(()=>{ const YARD="חצר / גינה"; const yard=extras.includes(YARD); const old=extras.filter(x=>x!==YARD);
+      return <div style={{marginTop:12,display:"flex",flexWrap:"wrap",gap:8,alignItems:"center"}}>
+        <button type="button" onClick={()=>set("extras",yard?old:[...old,YARD])} style={{display:"inline-flex",alignItems:"center",gap:8,border:"1.5px solid "+(yard?"#16a34a":"#cbd5e1"),background:yard?"#f0fdf4":"#fff",color:"#0f172a",borderRadius:10,padding:"7px 12px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>
+          <span style={{width:18,height:18,borderRadius:4,border:"1.5px solid "+(yard?"#16a34a":"#94a3b8"),background:yard?"#16a34a":"#fff",color:"#fff",fontSize:12,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{yard?"✓":""}</span>עם חצר</button>
+        {old.map(x=><span key={x} style={{display:"inline-flex",alignItems:"center",gap:4,background:"#f1f5f9",borderRadius:14,padding:"3px 6px 3px 10px",fontSize:12,color:"#334155"}}>{x}<button type="button" onClick={()=>set("extras",extras.filter(y=>y!==x))} title="הסר" style={{border:"none",background:"none",color:CLR.danger,cursor:"pointer",fontSize:14,padding:0}}>✕</button></span>)}
+      </div>; })()}
   </div>;
 }
 // ── כרטיס מתקפל ביומן הביצוע (נוח לטלפון): כותרת + סיכום, נפתח לעריכה וסוגר ב"סיום"
@@ -4398,11 +4403,6 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
           return <GridChoice items={spots} isOn={sp=>cur.includes(sp)} onToggle={sp=>setDevice(i,{location:(cur.includes(sp)?cur.filter(x=>x!==sp):[...cur,sp]).join(", ")})} onOther={sp=>{ if(!cur.includes(sp)) setDevice(i,{location:[...cur,sp].join(", ")}); }} otherLabel="מיקום אחר" min={100} small limit={4}/>;})()}
       </div>)}
     </div>
-      {!f.materials.length&&!f.devices.length&&!stations.length&&<div style={{marginTop:14,paddingTop:12,borderTop:"1px dashed #e2e8f0"}}>
-        <div style={{fontSize:13,fontWeight:800,color:"#334155",marginBottom:4}}>📍 איפה בדקת / טיפלת</div>
-        <div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:6}}>מופיע רק כשאין חומר ואין מוצרים — למשל ביקור בדיקה.</div>
-        <GridChoice items={[...new Set([...((f.place||{}).extras||[]).flatMap(x=>FEAT_AREAS[x]||[x]),...DEFAULT_AREAS,"מטבח","חדרי רחצה","מחסן","גג",...(f.checkAreas||[])])]} isOn={a=>(f.checkAreas||[]).includes(a)} onToggle={a=>set("checkAreas",(f.checkAreas||[]).includes(a)?f.checkAreas.filter(x=>x!==a):[...(f.checkAreas||[]),a])} onOther={a=>{ if(!(f.checkAreas||[]).includes(a)) set("checkAreas",[...(f.checkAreas||[]),a]); }} otherLabel="אחר" min={110} small limit={8}/>
-      </div>}
 
     </>)}
     {f.exterminate&&sec("reentry","⏱️","זמן מחוץ למקום",reSum,reSum?"ok":"opt",<>
@@ -15448,7 +15448,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "308";
+const APP_BUILD = "309";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
