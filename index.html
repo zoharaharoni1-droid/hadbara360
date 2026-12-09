@@ -1871,6 +1871,7 @@ function execLogHtml({company,docNum,log,chemicals}){
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px;">
       <div style="font-weight:700;font-size:14px;margin-bottom:6px;">🔬 פרטי הטיפול</div>
       ${(log.scope||[]).length?`<div style="font-size:13px;margin-bottom:4px;"><b>המקום המטופל:</b> ${log.scope.join(" · ")}</div>`:""}
+      ${!(log.materials||[]).length&&!(log.devices||[]).length&&(log.checkAreas||[]).length?`<div style="font-size:13px;margin-bottom:4px;"><b>איפה בדקנו / טיפלנו:</b> ${log.checkAreas.join(", ")}</div>`:""}
       ${(log.services||[]).length?`<div style="font-size:13px;margin-bottom:4px;"><b>השירות שבוצע:</b> ${serviceLabel(log)}</div>`:""}
       ${(log.pest||[]).length?`<div style="font-size:13px;"><b>מזיקים:</b> ${pestsWithLevels(log)}</div>`:""}${monitorText(log)?`<div style="font-size:13px;"><b>ממצאי ניטור:</b> ${monitorText(log)}</div>`:""}${warrLines(log).length?`<div style="font-size:13px;"><b>אחריות:</b> ${warrLines(log).length>1?warrLines(log).map(x=>`<div style="padding-right:10px;">• ${x}</div>`).join(""):warrLines(log)[0]+(String(log.warranty)!=="0"&&!isWarrDate(log.warranty)?" מיום הטיפול":"")}</div>`:""}
       ${log.extermination_notes?`<div style="font-size:13px;margin-top:4px;"><b>הנחיות:</b> ${log.extermination_notes}</div>`:""}
@@ -2865,7 +2866,12 @@ function GridChoice({items,isOn,onToggle,onOther,otherLabel="אחר",min=128,sma
     </div>}
   </div>;
 }
-function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]}){
+// מה יש במקום (מהכרטיס "המקום המטופל") → אילו "איפה" להציג ראשונים בכל חומר
+const FEAT_AREAS={"חצר / גינה":["חצר","גינה"],"בורות ביוב":["בורות ביוב"],"חדר מדרגות":["חדר מדרגות"],"מחסן":["מחסן"],"חניון":["חניה","חניון"],"חדר אשפה":["חדר אשפה"],"גג":["גג"],"מרפסת":["מרפסת"],"מקלט":["מקלט"]};
+const OUT_METHODS=["ריסוס","תחנת האכלה","ערפול","פיזור גרגירים"];
+function areasForMat(method,feats){ const base=APPLY_AREAS[method]||DEFAULT_AREAS; const pref=[]; (feats||[]).forEach(f=>(FEAT_AREAS[f]||[f]).forEach(a=>{ if(base.includes(a)||OUT_METHODS.includes(method||"ריסוס")) pref.push(a); }));
+  const P=[...new Set(pref)]; return [...P,...base.filter(a=>!P.includes(a))]; }
+function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[],placeFeats=[]}){
   const stLk=React.useContext(StLinkCtx);
   const reg=useRegProducts();
   const [q,setQ]=useState("");
@@ -2940,7 +2946,7 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
     </div>}
     {selected.length>0&&<div style={{display:"flex",flexDirection:"column",gap:10,marginTop:12}}>
       {selected.map((m,i)=>{
-        const areas=APPLY_AREAS[m.method]||DEFAULT_AREAS;
+        const areas=areasForMat(m.method,placeFeats);
         const extra=(m.areas||[]).filter(a=>!areas.includes(a));
         const isOpen=openMat===m.name;
         const needDose=m.method!=="ג'ל"&&m.method!=="תחנת האכלה"&&!String(m.dose||"").trim(); const needBatch=!String(m.batch||"").trim();
@@ -3057,35 +3063,34 @@ function placeFromProperty(p){ p=p||{}; const extras=[];
   (p.buildingAreas||[]).forEach(a=>{ if(a==="חצר"||a==="ביובים") return; if(!extras.includes(a)) extras.push(a); });
   if(p.propertyType==="בניין משותף"&&undergroundLabel(p.underground)) extras.push(undergroundLabel(p.underground));
   return {type:p.propertyType||"",rooms:p.rooms?String(p.rooms):"",levels:p.levels?String(p.levels):"1",floor:p.floor||"",floors:p.floors||"",extras}; }
-function placeToScope(pl){ if(!pl) return []; const out=[]; const t=pl.type||"";
+function placeToScope(pl,unitTxt){ if(!pl) return []; const out=[]; const t=pl.type||"";
   const unit=t==="דירה"||t==="בית פרטי";
   if(t){ let main=unit?(pl.rooms?(t==="דירה"?"דירת ":"בית ")+pl.rooms+" חד'":t):t;
     if(t==="בניין משותף"&&pl.floors) main+=" · "+pl.floors+" קומות";
     if(unit&&parseInt(pl.levels)>1) main+=" · "+pl.levels+" מפלסים";
-    if(unit&&pl.floor) main+=" · "+(pl.floor==="קרקע"?"קומת קרקע":"קומה "+pl.floor);
+    if(unit&&pl.floor&&!/קומ/.test(unitTxt||"")) main+=" · "+(pl.floor==="קרקע"?"קומת קרקע":"קומה "+pl.floor);
     out.push(main); }
-  (pl.extras||[]).forEach(x=>out.push(x)); return out; }
+  if((pl.extras||[]).length) out.push((t?"כולל: ":"")+pl.extras.join(", ")); return out; }
 function PlaceEditor({place,onChange}){
   const p=place||{}; const set=(k,v)=>onChange({...p,[k]:v}); const unit=p.type==="דירה"||p.type==="בית פרטי";
   // חדרים / מפלסים / קומה — שייכים להזמנת העבודה; ביומן הביצוע מוסתרים מאחורי "+"
-  const [more,setMore]=useState(false); const detTxt=[p.rooms?p.rooms+" חד׳":"",p.floor?"קומה "+p.floor:"",p.levels&&p.levels!=="1"?p.levels+" מפלסים":"",p.floors?p.floors+" קומות":""].filter(Boolean).join(" · ");
+  const [more,setMore]=useState(false); const detTxt=[p.rooms?p.rooms+" חד׳":"",p.levels&&p.levels!=="1"?p.levels+" מפלסים":"",p.floors?p.floors+" קומות":""].filter(Boolean).join(" · ");
   const sel={width:"100%",boxSizing:"border-box",padding:"8px 10px",borderRadius:8,border:"1.5px solid #e2e8f0",fontSize:14,fontFamily:"inherit",background:"#fff"};
   const lbl={display:"block",fontSize:12,color:CLR.muted,fontWeight:600,marginBottom:3};
   const extras=p.extras||[];
   return <div>
-    {!React.useContext(CompactCtx)&&<div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:8}}>מולא מההזמנה — אפשר לשנות לפי מה שבוצע בפועל. הנקודות עצמן (פנלים, ניקוזים...) נרשמות בכל חומר ב"אזורי יישום".</div>}
+    {!React.useContext(CompactCtx)&&<div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:8}}>כאן מסמנים מה המקום ומה יש בו (למשל דירה עם חצר). איפה שמת כל חומר — מסמנים ב"איפה" שמתחת לחומר. תיבות ומלכודות — במיקום של כל מוצר.</div>}
     <label style={lbl}>סוג המקום</label>
     <GridChoice items={[...(p.type?[p.type]:[]),...PLACE_TYPES.filter(t=>t!==p.type)]} isOn={t=>p.type===t} onToggle={t=>set("type",p.type===t?"":t)} onOther={t=>set("type",t)} otherLabel="אחר" min={96} small limit={4}/>
-    {(unit||p.type==="בניין משותף")&&<button type="button" onClick={()=>setMore(m=>!m)} style={{marginTop:8,border:"none",background:"none",color:"#0369a1",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:0}}>{more?"− הסתר":"+ "+(unit?"חדרים, מפלסים, קומה":"קומות בבניין")}{!more&&detTxt?<span style={{color:"#64748b",fontWeight:500}}> ({detTxt})</span>:null}</button>}
+    {(unit||p.type==="בניין משותף")&&<button type="button" onClick={()=>setMore(m=>!m)} style={{marginTop:10,border:"1.5px solid #7dd3fc",background:"#f0f9ff",color:"#0369a1",borderRadius:20,fontSize:14,fontWeight:800,cursor:"pointer",fontFamily:"inherit",padding:"6px 14px"}}>{more?"− הסתר":"＋ "+(unit?"חדרים ומפלסים":"קומות בבניין")}{!more&&detTxt?<span style={{color:"#475569",fontWeight:600}}> ({detTxt})</span>:null}</button>}
     {!more&&p.rooms&&<button type="button" onClick={()=>set("rooms","")} title="מספר חדרים לא יופיע ביומן" style={{marginTop:8,marginInlineStart:8,border:"1px solid #fecaca",background:"#fff5f5",color:"#b91c1c",borderRadius:14,fontSize:12,padding:"2px 9px",cursor:"pointer",fontFamily:"inherit"}}>✕ בלי מספר חדרים</button>}
-    {more&&unit&&<div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginTop:10}}>
+    {more&&unit&&<div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:8,marginTop:10,maxWidth:340}}>
       <label><span style={lbl}>חדרים</span><select value={p.rooms||""} onChange={e=>set("rooms",e.target.value)} style={sel}><option value="">—</option>{["1","1.5","2","2.5","3","3.5","4","4.5","5","5.5","6","7","8","9","10"].map(o=><option key={o}>{o}</option>)}</select></label>
       <label><span style={lbl}>מפלסים</span><select value={p.levels||"1"} onChange={e=>set("levels",e.target.value)} style={sel}>{["1","2","3","4"].map(o=><option key={o}>{o}</option>)}</select></label>
-      <label><span style={lbl}>קומה</span><select value={p.floor||""} onChange={e=>set("floor",e.target.value)} style={sel}><option value="">—</option>{["מרתף","קרקע","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20"].map(o=><option key={o}>{o}</option>)}</select></label>
     </div>}
     {more&&p.type==="בניין משותף"&&<div style={{marginTop:10,maxWidth:160}}><label><span style={lbl}>קומות בבניין</span><select value={p.floors||""} onChange={e=>set("floors",e.target.value)} style={sel}><option value="">—</option>{Array.from({length:30},(_,i)=>String(i+1)).map(o=><option key={o}>{o}</option>)}</select></label></div>}
-    <label style={{...lbl,marginTop:12}}>אזורים נוספים שטופלו</label>
-    <GridChoice items={[...PLACE_EXTRAS,...extras.filter(x=>!PLACE_EXTRAS.includes(x))]} isOn={x=>extras.includes(x)} onToggle={x=>set("extras",extras.includes(x)?extras.filter(y=>y!==x):[...extras,x])} onOther={x=>{ if(!extras.includes(x)) set("extras",[...extras,x]); }} otherLabel="אזור אחר" min={110} small limit={4}/>
+    <label style={{...lbl,marginTop:12}}>מה יש במקום</label>
+    <GridChoice items={[...PLACE_EXTRAS,...extras.filter(x=>!PLACE_EXTRAS.includes(x))]} isOn={x=>extras.includes(x)} onToggle={x=>set("extras",extras.includes(x)?extras.filter(y=>y!==x):[...extras,x])} onOther={x=>{ if(!extras.includes(x)) set("extras",[...extras,x]); }} otherLabel="אחר" min={110} small limit={4}/>
   </div>;
 }
 // ── כרטיס מתקפל ביומן הביצוע (נוח לטלפון): כותרת + סיכום, נפתח לעריכה וסוגר ב"סיום"
@@ -4239,7 +4244,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
   const SEC_ORDER=["client","service","place","pests",...(f.services.length?["findings"]:[]),...(f.exterminate||f.materials.length?["chem"]:[]),...(stations.length?["stations"]:[]),"devices",...(f.exterminate?["reentry"]:[]),"instr","notes","pay","worker"];
   const goNext=id=>{const i=SEC_ORDER.indexOf(id); const nx=SEC_ORDER[i+1]||null; setOpenSec(nx); setTimeout(()=>{try{const el=document.getElementById("sec-"+(nx||id)); if(el) el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},80);};
   const sec=(id,icon,title,summary,state,children)=><ExecSec key={id} flat={logMode==="flat"} id={id} icon={icon} title={title} summary={summary} state={state} open={openSec===id} onToggle={()=>setOpenSec(o=>o===id?null:id)} onNext={()=>goNext(id)}>{children}</ExecSec>;
-  const placeSum=placeToScope(f.place).join(" · ");
+  const placeSum=placeToScope(f.place,f.unit).join(" · ");
   const reSum=REENTRY_GROUPS.filter(g=>f.reentry[g.k]).map(g=>g.l.split(" ")[0]+" "+hrsLabel(f.reentry[g.k])).join(" · ");
   const pickCust=(c)=>{
         if(!c){ set("customerId",null); return; }
@@ -4347,7 +4352,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
     </div>)}
     {(f.exterminate||f.materials.length>0)&&sec("chem","🧪","חומרי הדברה",f.materials.map(m=>m.name).join(", ")||(f.devices.length?"ללא חומר — מוצרי הדברה בלבד":""),missingBatch.length?"req":(f.materials.length?"ok":(f.devices.length||!f.exterminate?"opt":"req")),<>
     <div style={{marginBottom:14}}>
-      <ChemPicker selected={f.materials} onChange={v=>set("materials",v)} treatMethod={TREAT_METHOD} memory={chemMem} mine={[...new Set([...kit.map(k=>k.name),...myChemicals(execLogs, f.workerName)])]} pests={allPests}/>
+      <ChemPicker selected={f.materials} onChange={v=>set("materials",v)} placeFeats={(f.place||{}).extras||[]} treatMethod={TREAT_METHOD} memory={chemMem} mine={[...new Set([...kit.map(k=>k.name),...myChemicals(execLogs, f.workerName)])]} pests={allPests}/>
     </div>
 
     </>)}
@@ -4393,6 +4398,11 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
           return <GridChoice items={spots} isOn={sp=>cur.includes(sp)} onToggle={sp=>setDevice(i,{location:(cur.includes(sp)?cur.filter(x=>x!==sp):[...cur,sp]).join(", ")})} onOther={sp=>{ if(!cur.includes(sp)) setDevice(i,{location:[...cur,sp].join(", ")}); }} otherLabel="מיקום אחר" min={100} small limit={4}/>;})()}
       </div>)}
     </div>
+      {!f.materials.length&&!f.devices.length&&!stations.length&&<div style={{marginTop:14,paddingTop:12,borderTop:"1px dashed #e2e8f0"}}>
+        <div style={{fontSize:13,fontWeight:800,color:"#334155",marginBottom:4}}>📍 איפה בדקת / טיפלת</div>
+        <div className="h360-hint" style={{fontSize:12,color:CLR.muted,marginBottom:6}}>מופיע רק כשאין חומר ואין מוצרים — למשל ביקור בדיקה.</div>
+        <GridChoice items={[...new Set([...((f.place||{}).extras||[]).flatMap(x=>FEAT_AREAS[x]||[x]),...DEFAULT_AREAS,"מטבח","חדרי רחצה","מחסן","גג",...(f.checkAreas||[])])]} isOn={a=>(f.checkAreas||[]).includes(a)} onToggle={a=>set("checkAreas",(f.checkAreas||[]).includes(a)?f.checkAreas.filter(x=>x!==a):[...(f.checkAreas||[]),a])} onOther={a=>{ if(!(f.checkAreas||[]).includes(a)) set("checkAreas",[...(f.checkAreas||[]),a]); }} otherLabel="אחר" min={110} small limit={8}/>
+      </div>}
 
     </>)}
     {f.exterminate&&sec("reentry","⏱️","זמן מחוץ למקום",reSum,reSum?"ok":"opt",<>
@@ -4531,7 +4541,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
     </>)}
     <div style={{position:"sticky",bottom:0,zIndex:20,background:"rgba(248,250,252,0.97)",backdropFilter:"blur(6px)",padding:"6px 0 calc(6px + env(safe-area-inset-bottom))",marginTop:6,borderTop:"1px solid #e2e8f0"}}>
     {(()=>{
-      const buildData=()=>({...f,reentry:Object.fromEntries(Object.entries(f.reentry||{}).map(([k,v])=>[k,v==="__o"?"":v])),pestLevels:Object.fromEntries(levelPests.map(p=>[p,f.pestLevels[p]])),monitor:Object.fromEntries(Object.entries(f.monitor||{}).filter(([p])=>allPests.includes(p))),pestLevel:[...new Set(levelPests.map(p=>f.pestLevels[p]))].length===1?f.pestLevels[levelPests[0]]:"",paymentDone:f.paymentStatus==="paid",paymentDebt:f.paymentStatus==="debt"?(f.paymentDebt||f.agreedPrice):(f.paymentStatus==="paid"&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)?String(parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)):""),scope:placeToScope(f.place),structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,workerName:f.workerName,workerLicense:f.workerLicense,workerLicenseType:f.workerLicenseType,extraWorkers:f.extraWorkers,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),stationChecks:stations.length?checks.filter(c=>c.activity||c.baitReplaced).map(c=>({...c,...stMeta(c.num)})):[],stationChanges:stEdits});
+      const buildData=()=>({...f,reentry:Object.fromEntries(Object.entries(f.reentry||{}).map(([k,v])=>[k,v==="__o"?"":v])),pestLevels:Object.fromEntries(levelPests.map(p=>[p,f.pestLevels[p]])),monitor:Object.fromEntries(Object.entries(f.monitor||{}).filter(([p])=>allPests.includes(p))),pestLevel:[...new Set(levelPests.map(p=>f.pestLevels[p]))].length===1?f.pestLevels[levelPests[0]]:"",paymentDone:f.paymentStatus==="paid",paymentDebt:f.paymentStatus==="debt"?(f.paymentDebt||f.agreedPrice):(f.paymentStatus==="paid"&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)?String(parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)):""),scope:placeToScope(f.place,f.unit),structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,workerName:f.workerName,workerLicense:f.workerLicense,workerLicenseType:f.workerLicenseType,extraWorkers:f.extraWorkers,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),stationChecks:stations.length?checks.filter(c=>c.activity||c.baitReplaced).map(c=>({...c,...stMeta(c.num)})):[],stationChanges:stEdits});
       const problems=send=>{ const P=[]; const add=(sec,label,block)=>P.push({sec,label,block:!!block});
         if(!f.clientName) add("client","שם לקוח",true); if(!f.address) add("client","כתובת",true);
         if(send&&!String(f.phone||"").trim()) add("client","טלפון לקוח (כדי לשלוח)",true);
@@ -5926,7 +5936,7 @@ function ApptDetailModal({appt,customers,workers,currentUser,execLogs,finance,on
           {lg.draft&&<span style={{fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:20,background:"#e0f2fe",color:"#0369a1"}}>טיוטה</span>}
         </div>
         {kv("📍 כתובת",[lg.address||appt.address,lg.unit||appt.unit].filter(Boolean).join(" · "))}
-        {kv("🏠 מקום",placeToScope(lg.place).join(" · ")||lg.structureType||"")}
+        {kv("🏠 מקום",placeToScope(lg.place,lg.unit).join(" · ")||lg.structureType||"")}
         {kv("🐛 מזיקים",pestsWithLevels(lg))}
         {kv("🧾 שירות",(lg.services||[]).length?serviceLabel(lg):"")}
         {kv("🧪 חומרים",(lg.materials||[]).map(m=>typeof m==="string"?m:(m&&(m.name||m.product))||"").filter(Boolean).join(", "))}
@@ -15438,7 +15448,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "307";
+const APP_BUILD = "308";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
