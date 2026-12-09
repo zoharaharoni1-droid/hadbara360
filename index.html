@@ -1949,7 +1949,7 @@ function execLogWAText(log){
 const GOOGLE_REVIEW_URL_DEFAULT = "https://g.page/r/CYrRnrAGjX5-EBM/review";
 function googleReviewUrl(){ try{ return localStorage.getItem('h360_review_url')||GOOGLE_REVIEW_URL_DEFAULT; }catch(e){ return GOOGLE_REVIEW_URL_DEFAULT; } }
 function reviewText(name){ const first=String(name||"").trim().split(" ")[0];
-  return ["שלום"+(first?" "+first:"")+" 👋","","תודה שבחרתם ב"+COMPANY.name+" 🙏","אם הייתם מרוצים, נשמח מאוד אם תקדישו דקה לכתוב לנו ביקורת בגוגל. זה עוזר לנו מאוד:","",googleReviewUrl(),"","תודה רבה!"].join("\n"); }
+  return ["שלום"+(first?" "+first:"")+" 👋","","תודה שבחרתם ב"+COMPANY.name+" 🙏","אם הייתם מרוצים, נשמח מאוד אם תקדישו דקה לכתוב לנו ביקורת בגוגל. אם בא לכם, ספרו במילה במה טיפלנו ובאיזו עיר — זה עוזר לאחרים שמחפשים מדביר באזור:","",googleReviewUrl(),"","תודה רבה!"].join("\n"); }
 // חלון שליחה כללי להודעת טקסט — מספר לבחירה + וואטסאפ / ביזנס / SMS / העתקה
 function TextSendModal({title,text:text0,phone,onSent,onClose}){
   const [ph,setPh]=useState(phone||""); const [text,setText]=useState(text0||""); const intl=sendIntl(ph||""); const ok=intl.length>=11;
@@ -1972,7 +1972,7 @@ function sendReviewRequest(name,phone){
   const ph=String(phone||"").replace(/[^0-9]/g,"").replace(/^0/,"972");
   if(!ph) return alert("אין טלפון ללקוח");
   const first=String(name||"").trim().split(" ")[0];
-  const text=["שלום"+(first?" "+first:"")+" 👋","","תודה שבחרתם ב"+COMPANY.name+" 🙏","אם הייתם מרוצים, נשמח מאוד אם תקדישו דקה לכתוב לנו ביקורת בגוגל. זה עוזר לנו מאוד:","",googleReviewUrl(),"","תודה רבה!"].join("\n");
+  const text=["שלום"+(first?" "+first:"")+" 👋","","תודה שבחרתם ב"+COMPANY.name+" 🙏","אם הייתם מרוצים, נשמח מאוד אם תקדישו דקה לכתוב לנו ביקורת בגוגל. אם בא לכם, ספרו במילה במה טיפלנו ובאיזו עיר — זה עוזר לאחרים שמחפשים מדביר באזור:","",googleReviewUrl(),"","תודה רבה!"].join("\n");
   window.open("https://wa.me/"+ph+"?text="+encodeURIComponent(text),"_blank");
 }
 // ── יומן ביצוע כקובץ PDF רשמי (ממוספר, עם לוגו) ──
@@ -15438,7 +15438,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "306";
+const APP_BUILD = "307";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
