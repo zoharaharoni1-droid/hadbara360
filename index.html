@@ -15521,7 +15521,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "312";
+const APP_BUILD = "313";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15875,10 +15875,22 @@ function App(){
       const near=(d1,d2)=>{ if(!d1||!d2) return false; const x=Math.abs(new Date(d1+"T12:00:00")-new Date(d2+"T12:00:00"))/864e5; return x<=1; };
       const live=(appointments||[]).filter(a=>a&&!a.deleted&&!isPersonal(a)&&a.status!=="בוטל");
       const taken=new Set((execLogs||[]).filter(l=>!l.deleted&&l.apptId!=null).map(l=>String(l.apptId)));
-      const logLinks={};
+      const logLinks={}, custMoves={};
+      // כתובת זהה (רחוב + מספר + עיר, בלי קומה/דירה, "הפרדס" = "פרדס") או אותו טלפון — גם כשבשטח נרשם שם אחר ללקוח
+      const aKey=x=>{ const t=String(x||"").replace(/קומה\s*\d+|דירה\s*\d+|כניסה\s*[א-ת\d]+/g," ").replace(/[״"׳'.\-]/g," ").split(/[,\s]+/).filter(w=>w&&!/^(רחוב|רח|שד|שדרות|ישראל)$/.test(w)).map(w=>w.length>3&&w[0]==="ה"?w.slice(1):w);
+        return t.some(w=>/^\d+[א-ת]?$/.test(w))&&t.some(w=>/[א-ת]{2}/.test(w))?t.sort().join(" "):""; };
+      const apAddr=a=>{ const c=custOf(a.customerId); return [a.address,c&&c.address,c&&[c.street,c.buildingNum,c.city].filter(Boolean).join(" ")].map(aKey).filter(Boolean); };
+      const apPh=a=>{ const c=custOf(a.customerId); return [a.phone,c&&c.phone].map(custNormPh).filter(x=>x.length>=9); };
       (execLogs||[]).forEach(l=>{ if(l.deleted||l.apptId!=null||l.draft) return;
-        const cands=live.filter(a=>!taken.has(String(a.id))&&sameCust(a,l.customerId,l.clientName)&&near(a.date,l.date)).sort((a,b)=>(a.date===l.date?-1:0)-(b.date===l.date?-1:0));
-        if(cands[0]){ logLinks[l.id]=cands[0].id; taken.add(String(cands[0].id)); } });
+        const lk=aKey(l.address), lp=custNormPh(l.phone); const byDay=(a,b)=>(a.date===l.date?-1:0)-(b.date===l.date?-1:0);
+        const free=live.filter(a=>!taken.has(String(a.id))&&near(a.date,l.date));
+        let cand=free.filter(a=>sameCust(a,l.customerId,l.clientName)).sort(byDay)[0]||null, other=false;
+        if(!cand){ cand=free.filter(a=>a.kind!=="free"&&((lk&&apAddr(a).includes(lk))||(lp.length>=9&&apPh(a).includes(lp)))).sort(byDay)[0]||null; other=!!cand; }
+        if(!cand) return; logLinks[l.id]=cand.id; taken.add(String(cand.id));
+        // כרטיס הלקוח שנפתח אוטומטית מהיומן הזה (ואין עליו שום דבר אחר) מתאחד לכרטיס של התור
+        if(other&&cand.customerId!=null&&l.customerId!=null&&String(cand.customerId)!==String(l.customerId)){ const lc=custOf(l.customerId);
+          const used=(appointments||[]).some(a=>a&&!a.deleted&&String(a.customerId)===String(l.customerId))||(execLogs||[]).some(x=>x&&x.id!==l.id&&!x.deleted&&String(x.customerId)===String(l.customerId))||(finance||[]).some(f=>f&&!f.deleted&&String(f.customerId)===String(l.customerId));
+          if(lc&&lc.source==="יומן ביצוע בשטח"&&!used&&custOf(cand.customerId)) custMoves[l.id]={from:l.customerId,to:cand.customerId}; } });
       const allLogs=(execLogs||[]).map(l=>logLinks[l.id]!=null?{...l,apptId:logLinks[l.id]}:l);
       const docLinks={};
       (finance||[]).forEach(f=>{ if(!f||f.deleted||f.category!=="חשבונית"||f.apptId||f.execLogId) return;
@@ -15887,7 +15899,12 @@ function App(){
         if(lg||ap) docLinks[f.id]={...(lg?{execLogId:lg.id}:{}),...(ap?{apptId:ap.id}:{})}; });
       const nl=Object.keys(logLinks).length, nd=Object.keys(docLinks).length; if(!nl&&!nd) return;
       const now=new Date().toISOString();
-      if(nl) setExecLogs(ls=>ls.map(l=>logLinks[l.id]!=null&&l.apptId==null?{...l,apptId:logLinks[l.id],updatedAt:now}:l));
+      if(nl){ const lgById={}; (execLogs||[]).forEach(l=>{ if(logLinks[l.id]!=null) lgById[logLinks[l.id]]={...l,apptId:logLinks[l.id]}; });
+        setExecLogs(ls=>ls.map(l=>logLinks[l.id]!=null&&l.apptId==null?{...l,apptId:logLinks[l.id],...(custMoves[l.id]?{customerId:custMoves[l.id].to}:{}),updatedAt:now}:l));
+        // התור שהיומן ביצע נסגר כ"בוצע" — גם כשהיומן נעשה מחוץ לתור
+        setAppointments(as=>as.map(a=>lgById[a.id]&&!apptDone(a)?{...a,status:"בוצע",executionLog:lgById[a.id],doneByLinkedLog:true,updatedAt:now}:a));
+        const mv=Object.values(custMoves); if(mv.length) setCustomers(cs=>{ let out=[...cs]; mv.forEach(({from,to})=>{ const F=out.find(c=>String(c.id)===String(from)), T=out.find(c=>String(c.id)===String(to)); if(!F||!T||F.deleted) return;
+          const M=custMergeData(T,F); out=out.map(c=>String(c.id)===String(to)?{...M,updatedAt:now}:String(c.id)===String(from)?{...c,deleted:true,mergedInto:to,updatedAt:now}:c); }); return out; }); }
       if(nd) setFinance(fs=>fs.map(f=>docLinks[f.id]&&!f.apptId&&!f.execLogId?{...f,...docLinks[f.id],updatedAt:now}:f));
     }catch(e){ console.warn("auto-link",e); } },5000); return ()=>clearTimeout(t); },[_unlinkSig,appointments.length]);
   // 🔗 איחוד אוטומטי של כרטיסים כפולים בטוחים (אותו טלפון + אותו שם) — נשאר כרטיס אחד עם כל הפרטים
