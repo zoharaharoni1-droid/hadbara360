@@ -2430,6 +2430,50 @@ function docPrefillFromLog(log,customers){
     inclVat:true,lines:[{desc,qty:"1",unit:"יח׳",price}],
     payments:paid?[{method:LOG_PAY_TO_DOC[log.paymentMethod]||"אחר",amount:String(log.paymentAmount||price),date:log.date||todayStr(),details:LOG_PAY_TO_DOC[log.paymentMethod]?{}:{note:log.paymentMethod||""}}]:[]}};
 }
+// 🧾 חשבונית בתוך יומן הביצוע (תיבה בסוף הטופס) — אותו מסמך ואותן בדיקות כמו ב־DocModal, מספר רשמי נקבע רק ברגע ההפקה
+const LOG_INV_TYPES=[["חשבונית מס/קבלה","שילם עכשיו"],["חשבונית מס","ישלם אחר כך"],["קבלה","רק אישור תשלום"],["חשבון עסקה","בקשת תשלום"]];
+function logInvSpec(data,customers,ov){ const {type,prefill:p}=docPrefillFromLog(data,customers); const ln=(p.lines||[])[0]||{}; const pay=(p.payments||[])[0]||null;
+  const d={type,custId:p.custId,name:p.custName||"",taxId:p.taxId||"",address:p.address||"",phone:p.phone||"",email:p.email||"",contactName:p.contactName||"",desc:ln.desc||"",price:String(ln.price||""),payMethod:pay?pay.method:"",payAmount:pay?String(pay.amount||""):"",date:p.date||todayStr()};
+  const o={...d}; Object.entries(ov||{}).forEach(([k,v])=>{ if(v!=null) o[k]=v; });
+  if(DOC_TYPES[o.type]&&DOC_TYPES[o.type].receipt){ if(!o.payMethod) o.payMethod=PAY_METHODS_DOC.includes(LOG_PAY_TO_DOC[data.paymentMethod])?LOG_PAY_TO_DOC[data.paymentMethod]:"מזומן"; if((ov||{}).payAmount==null&&!parseFloat(o.payAmount)) o.payAmount=o.type==="קבלה"?String(data.paymentAmount||o.price||""):o.price; }
+  return o; }
+function logInvRec(spec,finance,extra={}){ const type=spec.type, T=DOC_TYPES[type]||{}; const receiptOnly=type==="קבלה";
+  const lines=receiptOnly?[]:[{desc:spec.desc||"",qty:"1",unit:"יח׳",price:String(spec.price||"")}]; const tot=docTotals(lines,true,null,false);
+  const payments=T.receipt&&parseFloat(spec.payAmount)?[{method:spec.payMethod||"אחר",amount:String(spec.payAmount),date:spec.date,details:{}}]:[];
+  const paid=r2(payments.reduce((t,x)=>t+(parseFloat(x.amount)||0),0));
+  const before=receiptOnly?r2(paid/(1+VAT_RATE/100)):tot.before, vat=receiptOnly?r2(paid-before):tot.vat, total=receiptOnly?paid:tot.total;
+  const seq=nextDocNum(finance||[],type);
+  return {category:"חשבונית",type:(type==="חשבונית מס"||type==="חשבונית מס/קבלה")?"הכנסה":type==="קבלה"?"קבלה":"דרישת תשלום",docType:type,draft:!docSet().official,refund:false,
+    docSeq:seq,invoiceNum:(T.short)+"-"+String(seq).padStart(4,"0"),date:spec.date,customer:spec.name||"",customerId:spec.custId??null,
+    cust:{name:spec.name||"",taxId:spec.taxId||"",address:spec.address||"",phone:spec.phone||"",email:spec.email||"",contactName:spec.contactName||""},
+    lines,inclVat:true,discount:null,disc:0,roundTotal:false,before,vat,total,amount:before,payments,payMethod:payments[0]?payments[0].method:"",
+    payTerms:"",hidePayTerms:true,dueDate:"",status:T.receipt?"שולם":"ממתין",allocationNum:"",needsAllocation:needsAllocation(type,before,spec.taxId),
+    apptId:extra.apptId||null,execLogId:extra.execLogId||null,execDocNum:extra.execDocNum||"",refDocId:null,refText:"",execLogIds:null,
+    phone:spec.phone||"",address:spec.address||"",pestType:spec.desc||"",workerName:extra.workerName||"",notes:"",footer:"",privateNote:"",
+    createdAt:new Date().toISOString(),createdById:(__h360User||{}).id??null,createdBy:(__h360User||{}).name||""}; }
+// מה חסר כדי להפיק (לבדיקה לפני שמירה)
+function logInvProblems(spec){ const P=[]; const T=DOC_TYPES[spec.type]||{};
+  if(!String(spec.name||"").trim()) P.push("שם בחשבונית"); if(spec.type!=="קבלה"&&!(parseFloat(spec.price)>0)) P.push("סכום בחשבונית");
+  if(spec.type!=="קבלה"&&parseFloat(spec.price)>0&&!String(spec.desc||"").trim()) P.push("תיאור בחשבונית"); if(T.receipt&&!(parseFloat(spec.payAmount)>0)) P.push("תשלום שהתקבל (בחשבונית)"); return P; }
+async function logInvIssue(spec,finance,extra={}){ const type=spec.type, T=DOC_TYPES[type]; if(!T) return null;
+  const P=logInvProblems(spec); if(P.length){ alert("החשבונית לא הופקה — חסר: "+P.join(", ")); return null; }
+  const lastDate=(finance||[]).filter(f=>isDocRec(f)&&docTypeOf(f)===type&&f.date).map(f=>f.date).sort().pop()||"";
+  let sp={...spec,date:spec.date>todayStr()?todayStr():spec.date}; if(lastDate&&sp.date<lastDate) sp.date=lastDate>todayStr()?todayStr():lastDate; // מספור רציף: לא לפני המסמך האחרון
+  let rec=logInvRec(sp,finance,extra);
+  if(T.receipt&&type!=="קבלה"&&Math.abs((parseFloat(sp.payAmount)||0)-rec.total)>1&&!confirm(`סכום התשלום (${money(parseFloat(sp.payAmount)||0)}) שונה מסכום החשבונית (${money(rec.total)}). להמשיך?`)) return null;
+  if(rec.needsAllocation&&!confirm("העסקה מעל "+ALLOCATION_THRESHOLD.toLocaleString()+" ₪ ללקוח עסקי ודורשת מספר הקצאה.\nלהפיק בלי מספר הקצאה בינתיים?")) return null;
+  const sumTxt=money(type==="קבלה"?(parseFloat(sp.payAmount)||0):rec.total);
+  if(docSet().official&&T.accounting){
+    if(!navigator.onLine){ alert("אין רשת — יומן הביצוע נשמר, החשבונית לא הופקה. מסמך רשמי מקבל מספר מהשרת. כשתחזור רשת: לחץ 🧾 חשבונית."); return null; }
+    if(!sigKey()){ try{ await SIGKEY_STORE.load(); }catch(e){} }
+    if(!sigKey()){ alert("🔏 אין חתימה דיגיטלית מוגדרת — מסמך רשמי יוצא רק חתום.\nהגדר אותה ב־🧾 חשבוניות ← 🔏 חתימה דיגיטלית."); return null; }
+    if(!(await sigEnsureUnlocked("כל מסמך רשמי יוצא חתום. הקלד את סיסמת החתימה הדיגיטלית (פעם אחת במכשיר הזה)."))){ alert("החשבונית לא הופקה — בלי סיסמת החתימה אי אפשר להפיק מסמך רשמי."); return null; }
+    if(!confirm("להפיק "+type+" · "+(sp.name||"")+" · "+sumTxt+"?\nאחרי ההפקה אי אפשר לשנות או למחוק — רק לבטל בחשבונית זיכוי.")) return null;
+    try{ const seq=await nextOfficialSeq(type); return {...rec,id:nextId(finance||[]),docSeq:seq,invoiceNum:T.short+"-"+String(seq).padStart(4,"0"),draft:false,official:true,issuedAt:new Date().toISOString()}; }
+    catch(e){ alert("הפקת החשבונית נכשלה ("+(e.message||e)+"). יומן הביצוע נשמר — אפשר להפיק שוב מ־🧾 חשבונית."); return null; }
+  }
+  if(!confirm("להפיק "+type+" · "+(sp.name||"")+" · "+sumTxt+"?")) return null;
+  return {...rec,id:nextId(finance||[])}; }
 // שיתוף כקובץ (בטלפון נפתח תפריט השיתוף — וואטסאפ, מייל...) או הורדה במחשב
 async function shareExecLogPdf(log){
   try{
@@ -4054,6 +4098,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
   const regAll=useRegProducts(); const TM_REF=React.useRef(null);
   const chemNames=React.useMemo(()=>[...new Set([...kit.map(k=>k.name),...regAll.map(r=>r[0]),...Object.keys(chemMem||{}),...myChemicals(execLogs,defaultWorker.name),...CHEMICALS.map(c=>c.name)])],[regAll,chemMem]);
   const [review,setReview]=useState(null); const [showPrev,setShowPrev]=useState(false); const [barMore,setBarMore]=useState(false);
+  const [invOn,setInvOn]=useState(false); const [invOv,setInvOv]=useState({}); // 🧾 חשבונית בתוך היומן
   // סוג היומן — נשמר לכל מדביר: "steps" לפי שלבים / "flat" רציף
   const modeKey="h360_logmode_"+String(defaultWorker.name||"x");
   const [logMode,setLogModeS]=useState(()=>{ try{ return localStorage.getItem(modeKey)||"steps"; }catch(e){ return "steps"; } });
@@ -4612,6 +4657,40 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
       <button onClick={addExtraWorker} style={{marginTop:10,background:"none",border:"1px dashed #86efac",borderRadius:8,padding:"6px 14px",fontSize:12,color:CLR.primary,cursor:"pointer",fontFamily:"inherit",width:"100%"}}>+ הוסף מדביר נוסף</button>
     </div>
     </>)}
+    {(()=>{ const invData={...f,paymentDone:f.paymentStatus==="paid",structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),apptId:prefillAppt?.id||null};
+      const sp=logInvSpec(invData,customers,invOv); const T=DOC_TYPES[sp.type]||{}; const setO=(k,v)=>setInvOv(o=>({...o,[k]:v}));
+      if(!invOn) return <button type="button" id="sec-inv" onClick={()=>setInvOn(true)} style={{width:"100%",marginTop:10,padding:"11px 12px",borderRadius:12,border:"1.5px dashed #0f766e",background:"#f0fdfa",color:"#0f766e",fontSize:15,fontWeight:800,cursor:"pointer",fontFamily:"inherit",textAlign:"right",display:"flex",alignItems:"center",gap:8}}>
+        <span style={{fontSize:18}}>＋</span><span style={{flex:1}}>🧾 חשבונית — לצאת יחד עם היומן</span></button>;
+      const tot=sp.type==="קבלה"?(parseFloat(sp.payAmount)||0):docTotals([{desc:sp.desc,qty:"1",price:sp.price}],true,null,false).total;
+      const inp={width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:15,boxSizing:"border-box",background:"#fff",fontFamily:"inherit"};
+      const lb={fontSize:12.5,color:"#475569",fontWeight:600,display:"block",margin:"8px 0 3px"};
+      return <div id="sec-inv" style={{marginTop:10,border:"1.5px solid "+(T.color||"#0f766e"),borderRadius:14,background:"#fff",padding:"10px 12px"}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+          <b style={{fontSize:15,color:"#0f172a",flex:1}}>🧾 חשבונית — תצא יחד עם היומן</b>
+          <button type="button" onClick={()=>{ setInvOn(false); setInvOv({}); }} style={{border:"1px solid #e2e8f0",background:"#fff",borderRadius:8,padding:"4px 8px",fontSize:12.5,color:"#64748b",cursor:"pointer",fontFamily:"inherit"}}>✕ בלי חשבונית</button>
+        </div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+          {LOG_INV_TYPES.map(([t,sub])=>{ const on=t===sp.type, c=DOC_TYPES[t].color; return <button key={t} type="button" onClick={()=>setO("type",t)} style={{padding:"6px 10px",borderRadius:20,border:"1.5px solid "+c,background:on?c:"#fff",color:on?"#fff":c,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>{t}<span style={{fontWeight:400,opacity:.85}}> · {sub}</span></button>; })}
+        </div>
+        <label style={lb}>לכבוד (אפשר לשנות — למשל חברה / ועד / משרד)</label>
+        <input value={sp.name} onChange={e=>setO("name",e.target.value)} style={inp} placeholder="שם בחשבונית"/>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+          <div><label style={lb}>ח.פ. / ת.ז.</label><input value={sp.taxId} onChange={e=>setO("taxId",e.target.value)} style={inp} inputMode="numeric" placeholder="לא חובה"/></div>
+          <div><label style={lb}>כתובת</label><input value={sp.address} onChange={e=>setO("address",e.target.value)} style={inp}/></div>
+        </div>
+        {sp.type!=="קבלה"&&<div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:8}}>
+          <div><label style={lb}>תיאור</label><input value={sp.desc} onChange={e=>setO("desc",e.target.value)} style={inp}/></div>
+          <div><label style={lb}>סכום כולל מע״מ</label><input value={sp.price} onChange={e=>setO("price",e.target.value.replace(/[^\d.]/g,""))} style={inp} inputMode="decimal" placeholder="₪"/></div>
+        </div>}
+        {T.receipt&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+          <div><label style={lb}>איך שולם</label><select value={sp.payMethod} onChange={e=>setO("payMethod",e.target.value)} style={inp}>{PAY_METHODS_DOC.map(m=><option key={m}>{m}</option>)}</select></div>
+          <div><label style={lb}>סכום ששולם</label><input value={sp.payAmount} onChange={e=>setO("payAmount",e.target.value.replace(/[^\d.\-]/g,""))} style={inp} inputMode="decimal" placeholder="₪"/></div>
+        </div>}
+        <div style={{display:"flex",alignItems:"center",gap:8,marginTop:8,fontSize:13.5}}>
+          <span style={{fontWeight:800,color:"#0f172a"}}>סה״כ {money(tot)}</span>{sp.type!=="קבלה"&&<span style={{color:"#64748b"}}>כולל מע״מ</span>}
+          <span className="h360-hint" style={{marginRight:"auto",fontSize:12,color:"#64748b"}}>המספר נקבע רק ברגע ההפקה</span>
+        </div>
+      </div>; })()}
     <div style={{position:"sticky",bottom:0,zIndex:20,background:"rgba(248,250,252,0.97)",backdropFilter:"blur(6px)",padding:"6px 0 calc(6px + env(safe-area-inset-bottom))",marginTop:6,borderTop:"1px solid #e2e8f0"}}>
     {(()=>{
       const buildData=()=>({...f,reentry:Object.fromEntries(Object.entries(f.reentry||{}).map(([k,v])=>[k,v==="__o"?"":v])),pestLevels:Object.fromEntries(levelPests.map(p=>[p,f.pestLevels[p]])),monitor:Object.fromEntries(Object.entries(f.monitor||{}).filter(([p])=>allPests.includes(p))),pestLevel:[...new Set(levelPests.map(p=>f.pestLevels[p]))].length===1?f.pestLevels[levelPests[0]]:"",paymentDone:f.paymentStatus==="paid",paymentDebt:f.paymentStatus==="debt"?(f.paymentDebt||f.agreedPrice):(f.paymentStatus==="paid"&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)?String(parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)):""),scope:placeToScope(f.place,f.unit),structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,workerName:f.workerName,workerLicense:f.workerLicense,workerLicenseType:f.workerLicenseType,extraWorkers:f.extraWorkers,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),stationChecks:stations.length?checks.filter(c=>c.activity||c.baitReplaced).map(c=>({...c,...stMeta(c.num)})):[],stationChanges:stEdits});
@@ -4632,11 +4711,15 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
         if(!String(f.agreedPrice||"").trim()) add("pay","מחיר שסוכם");
         if(f.paymentStatus==="paid"&&!f.paymentMethod) add("pay","איך שולם");
         if(!f.workerName) add("worker","שם מדביר");
+        if(invOn) logInvProblems(invSpecNow()).forEach(x=>add("inv",x,true));
         return P; };
-      const finish=(send,inv)=>{ setReview(null); onPreview(buildData(),{send,invoice:!!inv}); };
+      const invSpecNow=()=>logInvSpec({...buildData(),apptId:prefillAppt?.id||null},customers,invOv);
+      const finish=(send,inv)=>{ setReview(null); if(inv==="inline") onPreview(buildData(),{send:false,inlineDoc:{ov:invOv,send:true}}); else onPreview(buildData(),{send,invoice:!!inv}); };
       const go=(send,inv)=>{ setReview(null); setShowPrev({send:!!send,inv:!!inv}); };
-      const jump=sec=>{ setReview(null); setShowPrev(false); if(logMode!=="flat") setOpenSec(sec); setTimeout(()=>{try{const el=document.getElementById("sec-"+sec); if(el) el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},120); };
-      const prevHtml=()=>{ const d=buildData(); return execLogHtml({company:COMPANY,docNum:"טיוטה",log:{...d,workerDocName:d.workerName},chemicals:CHEMICALS}); };
+      const jump=sec=>{ setReview(null); setShowPrev(false); if(logMode!=="flat"&&sec!=="inv") setOpenSec(sec); setTimeout(()=>{try{const el=document.getElementById("sec-"+sec); if(el) el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},120); };
+      const prevHtml=()=>{ const d=buildData(); const lg=execLogHtml({company:COMPANY,docNum:"טיוטה",log:{...d,workerDocName:d.workerName},chemicals:CHEMICALS});
+        if(!invOn) return lg; let ih=""; try{ ih=docHtml({...logInvRec(invSpecNow(),[],{workerName:d.workerName}),preview:true}); }catch(e){ ih="<div>לא ניתן להציג את החשבונית</div>"; }
+        return lg+'<div style="margin:26px 0 18px;padding:10px 12px;border-radius:10px;background:#f0fdfa;border:1.5px solid #0f766e;color:#0f766e;font-weight:800;font-size:15px;text-align:center">🧾 החשבונית שתצא יחד עם היומן ↓</div>'+ih; };
       const blocks=review?review.P.filter(x=>x.block):[];
       return <>
       {review&&ReactDOM.createPortal(<div style={{position:"relative",zIndex:6000}}><Modal title="🔎 בדיקה לפני שמירה" onClose={()=>setReview(null)} width={520}>
@@ -4652,8 +4735,8 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
         </div>
       </Modal></div>,document.body)}
       {showPrev&&(()=>{ const act=typeof showPrev==="object"?showPrev:{send:false,inv:false}; const P=problems(act.send); const blk=P.filter(x=>x.block);
-        const doIt=(send,inv)=>{ const B=problems(send).filter(x=>x.block); if(B.length){ setShowPrev({send,inv}); return; } setShowPrev(false); finish(send,inv); };
-        const main=act.inv?["🧾 שמור והמשך לחשבונית",()=>doIt(false,true),"#0f766e"]:act.send?["📤 שמור ושלח",()=>doIt(true),"#16a34a"]:["💾 שמור",()=>doIt(false),CLR.primary];
+        const doIt=(send,inv)=>{ const B=problems(send).filter(x=>x.block&&(inv==="inline"||x.sec!=="inv")); if(B.length){ setShowPrev({send,inv}); return; } setShowPrev(false); finish(send,inv); };
+        const main=invOn?["🧾 הפק ושלח — יומן + חשבונית",()=>doIt(true,"inline"),"#0f766e"]:act.inv?["🧾 שמור והמשך לחשבונית",()=>doIt(false,true),"#0f766e"]:act.send?["📤 שמור ושלח",()=>doIt(true),"#16a34a"]:["💾 שמור",()=>doIt(false),CLR.primary];
         return ReactDOM.createPortal(<div style={{position:"relative",zIndex:6000}}><Modal title="👁️ בדיקה ותצוגה מקדימה" onClose={()=>setShowPrev(false)} width={820}>
         {P.length?<div style={{background:blk.length?"#fef2f2":"#f0f9ff",border:"1px solid "+(blk.length?"#fecaca":"#bae6fd"),borderRadius:12,padding:"10px 12px",marginBottom:10}}>
           <div style={{fontSize:13.5,fontWeight:700,color:blk.length?"#991b1b":"#0c4a6e",marginBottom:6}}>{blk.length?"⛔ חסרים פרטי חובה — לחץ כדי להשלים:":"כדאי לבדוק — לא מולא (אפשר להשלים או לשמור ככה):"}</div>
@@ -4668,20 +4751,23 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
           <Btn style={{flex:"2 1 180px",background:blk.length?"#94a3b8":main[2],border:"none"}} onClick={main[1]}>{main[0]}{P.length&&!blk.length?" בכל זאת":""}</Btn>
         </div>
         <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>
-          {!act.send&&!act.inv?null:<button type="button" onClick={()=>doIt(false)} style={{flex:"1 1 90px",padding:"8px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>💾 שמור בלבד</button>}
-          {act.send?null:<button type="button" onClick={()=>doIt(true)} style={{flex:"1 1 90px",padding:"8px",borderRadius:9,border:"1px solid #bbf7d0",background:"#fff",color:"#166534",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>📤 שמור ושלח</button>}
-          {act.inv?null:<button type="button" onClick={()=>doIt(false,true)} style={{flex:"1 1 90px",padding:"8px",borderRadius:9,border:"1px solid #99f6e4",background:"#fff",color:"#0f766e",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>🧾 + חשבונית</button>}
+          {invOn?<button type="button" onClick={()=>doIt(false)} style={{flex:"1 1 90px",padding:"8px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>💾 שמור רק את היומן (בלי להפיק)</button>:null}
+          {invOn||(!act.send&&!act.inv)?null:<button type="button" onClick={()=>doIt(false)} style={{flex:"1 1 90px",padding:"8px",borderRadius:9,border:"1px solid #cbd5e1",background:"#fff",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>💾 שמור בלבד</button>}
+          {invOn||act.send?null:<button type="button" onClick={()=>doIt(true)} style={{flex:"1 1 90px",padding:"8px",borderRadius:9,border:"1px solid #bbf7d0",background:"#fff",color:"#166534",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>📤 שמור ושלח</button>}
+          {invOn||act.inv?null:<button type="button" onClick={()=>doIt(false,true)} style={{flex:"1 1 90px",padding:"8px",borderRadius:9,border:"1px solid #99f6e4",background:"#fff",color:"#0f766e",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>🧾 + חשבונית</button>}
         </div>
       </Modal></div>,document.body); })()}
       {(()=>{ const bb={border:"none",borderRadius:10,padding:"10px 6px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap",color:"#fff",flex:"1 1 0",minWidth:0};
         const wb={...bb,background:"#fff",color:"#334155",border:"1px solid #cbd5e1",fontSize:13.5,padding:"8px 6px"};
         return <div style={{display:"flex",flexDirection:"column",gap:6}}>
-          <div style={{display:"flex",gap:6}}>
+          {invOn?<div style={{display:"flex",gap:6}}>
+            <button type="button" onClick={()=>go(true,"inline")} style={{...bb,background:"#0f766e"}}>🧾 הפק ושלח — יומן + חשבונית</button>
+          </div>:<div style={{display:"flex",gap:6}}>
             <button type="button" onClick={()=>go(false,true)} style={{...bb,background:"#0f766e",flex:"1.3 1 0"}}>🧾 שמור + חשבונית</button>
             <button type="button" onClick={()=>go(true)} style={{...bb,background:"#25D366"}}>📤 שמור ושלח</button>
-          </div>
+          </div>}
           <div style={{display:"flex",gap:6}}>
-            <button type="button" onClick={()=>setShowPrev(true)} style={wb}>👁️ צפה</button>
+            <button type="button" onClick={()=>setShowPrev(invOn?{send:true,inv:"inline"}:true)} style={wb}>👁️ {invOn?"צפה בשניהם":"צפה"}</button>
             <button type="button" onClick={()=>go(false)} style={{...wb,color:CLR.primary}}>💾 שמור</button>
             <button type="button" onClick={()=>onPreview(buildData(),{draft:true})} style={wb}>📝 טיוטה</button>
           </div>
@@ -4721,10 +4807,27 @@ function ExecLogPreview({data:rawData,onBack,onFix,onApprove,saved,phone,approve
   const [sentNow,setSentNow]=useState(false); React.useEffect(()=>{ const f=e=>{ const d=e.detail||{}; if(saved&&((d.id!=null&&String(d.id)===String(saved.id))||(d.docNum&&String(d.docNum)===String(saved.docNum)))) setSentNow(true); }; window.addEventListener("h360-logsent",f); return ()=>window.removeEventListener("h360-logsent",f); },[saved&&saved.id]);
   const narrow=typeof window!=="undefined"&&window.innerWidth<600;
   const linkedDoc=localDoc||(saved?(finance||[]).filter(f=>isDocRec(f)&&String(f.execLogId)===String(saved.id)&&docTypeOf(f)!=="קבלה"&&docTypeOf(f)!=="חשבונית זיכוי").slice(-1)[0]:null)||null;
-  const openInvoice=()=>{ if(!saved) return; setDocReq(docPrefillFromLog({...saved,...(rawData||{}),id:saved.id,docNum:saved.docNum},customers)); };
-  React.useEffect(()=>{ if(autoInvoice&&saved&&!linkedDoc) openInvoice(); },[autoInvoice,saved&&saved.id]);
+  const openInvoice=()=>{ if(!saved) return; const L={...saved,...(rawData||{}),id:saved.id,docNum:saved.docNum}; const r=docPrefillFromLog(L,customers);
+    // אם מילאת חשבונית בתוך היומן — החלון נפתח עם מה שמילאת (שם, ח.פ., סכום, סוג)
+    if(autoInvoice&&typeof autoInvoice==="object"&&autoInvoice.inline){ const sp=logInvSpec(L,customers,autoInvoice.inline.ov||{}); const T=DOC_TYPES[sp.type]||{};
+      r.type=sp.type; r.prefill={...r.prefill,custName:sp.name,taxId:sp.taxId,address:sp.address,lines:[{desc:sp.desc,qty:"1",unit:"יח׳",price:sp.price}],payments:T.receipt&&parseFloat(sp.payAmount)?[{method:sp.payMethod,amount:sp.payAmount,date:r.prefill.date,details:{}}]:[]}; }
+    setDocReq(r); };
   const logForSend={...log,docNum};
+  // 🧾 חשבונית שמולאה בתוך היומן — מפיקים עכשיו (אותן בדיקות ואותו מספור רשמי) ושולחים את שניהם יחד
+  const inlRan=React.useRef(false); const [inlFail,setInlFail]=useState(false);
+  React.useEffect(()=>{ if(!autoInvoice||!saved||linkedDoc) return;
+    if(typeof autoInvoice!=="object"||!autoInvoice.inline){ openInvoice(); return; }
+    if(inlRan.current) return; inlRan.current=true;
+    (async()=>{ const L={...saved,...(rawData||{}),id:saved.id,docNum:saved.docNum,apptId:saved.apptId};
+      const spec=logInvSpec(L,customers,autoInvoice.inline.ov||{});
+      const rec=await logInvIssue(spec,finance,{apptId:saved.apptId||null,execLogId:saved.id,execDocNum:saved.docNum,workerName:saved.workerName||""});
+      if(!rec){ setInlFail(true); return; }
+      const c=spec.custId!=null?(customers||[]).find(x=>String(x.id)===String(spec.custId)):null;
+      if(c&&setCustomers&&spec.taxId&&spec.taxId!==(c.taxId||"")) setCustomers(cs=>cs.map(x=>x.id===c.id?{...x,taxId:spec.taxId}:x));
+      const sv=onSaveDoc?onSaveDoc(rec):rec; const doc=sv&&sv.invoiceNum?sv:rec; setLocalDoc(doc);
+      if(autoInvoice.inline.send!==false) setTimeout(()=>sendLogAndDocWA({...saved,docNum:saved.docNum},doc,phone||saved.phone),300); })(); },[autoInvoice,saved&&saved.id]);
   return <div>
+    {inlFail&&!linkedDoc&&<div style={{background:"#fff7ed",border:"1px solid #fdba74",borderRadius:10,padding:"8px 12px",marginBottom:8,fontSize:13.5,color:"#9a3412"}}>⚠️ יומן הביצוע נשמר, אבל החשבונית <b>לא הופקה</b>. אפשר להפיק עכשיו ב־<b>🧾 חשבונית</b> — הפרטים כבר ממולאים.</div>}
     {saved&&<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:13,marginBottom:8}}>
       <span style={{fontWeight:700,color:"#166534",background:"#dcfce7",borderRadius:20,padding:"3px 10px"}}>✓ נשמר · {docNum}</span>
       {onSaveDoc&&(linkedDoc?<span onClick={()=>printDoc(linkedDoc)} style={{fontWeight:700,color:"#0f766e",background:"#f0fdfa",border:"1px solid #99f6e4",borderRadius:20,padding:"2px 10px",cursor:"pointer"}}>🧾 {docTypeOf(linkedDoc)} {linkedDoc.invoiceNum} ✓</span>
@@ -4840,7 +4943,7 @@ function ExecLogTab({currentUser,workers,appointments,setAppointments,execLogs,s
     setFormKey(k=>k+1); setMode("new"); },[]);
   const [autoInv,setAutoInv]=useState(false);
   const saveDocTab=rec=>{ const saved={...rec,id:keepId(rec,finance||[])}; setFinance&&setFinance(fs=>[...fs,{...rec,id:saved.id}]); if(rec.execLogId) setExecLogs(ls=>ls.map(x=>String(x.id)===String(rec.execLogId)?{...x,invoiceNum:rec.invoiceNum}:x)); return saved; };
-  const handlePreview=(data,opt={})=>{ if(opt.draft){ handleSave({...data,draft:true}); finish(); setTimeout(()=>showToast("📝 נשמר כטיוטה — אפשר להשלים מרשימת יומני הביצוע"),100); return; } const log=handleSave(data);setPreviewData(data);setExtracted(data);setAutoInv(!!opt.invoice);setMode("preview");if(opt.send) sendExecLogWA(log,data.phone);};
+  const handlePreview=(data,opt={})=>{ if(opt.draft){ handleSave({...data,draft:true}); finish(); setTimeout(()=>showToast("📝 נשמר כטיוטה — אפשר להשלים מרשימת יומני הביצוע"),100); return; } const log=handleSave(data);setPreviewData(data);setExtracted(data);setAutoInv(opt.inlineDoc?{inline:opt.inlineDoc}:!!opt.invoice);setMode("preview");if(opt.send) sendExecLogWA(log,data.phone);};
 
   if(viewLog) return(
     <div style={{background:"#f8fafc",minHeight:"100%",padding:window.innerWidth<600?8:20,direction:"rtl",fontFamily:"system-ui,sans-serif"}}>
@@ -5658,7 +5761,7 @@ function ExecLogModalInline({appt,worker,startEdit=false,onClose,onSave,onSaveIn
   const [savedInvoice,setSavedInvoice]=useState(null);
 
   const handleApprove=()=>{ setStep("done"); };
-  const autoSave=(d0,opt={})=>{ const d=fixFrom&&!savedLog?{...d0,replacesId:fixFrom.id,replaces:fixFrom.docNum}:d0; if(opt.draft){ const _dl=onSave({...d,draft:true},savedLog); if(aiDraft&&aiDraft.hid&&_dl) aiHistUpd(aiDraft.hid,{logId:_dl.id}); showToast("📝 נשמר כטיוטה — אפשר להשלים מיומני הביצוע"); onClose(); return; } const log=onSave(d,savedLog); if(aiDraft&&aiDraft.hid&&log) aiHistUpd(aiDraft.hid,{logId:log.id}); setSavedLog(log); setPreviewData(d); setAutoInv(!!opt.invoice||!!(aiDraft&&aiDraft.wantInvoice)); setStep("preview"); if(opt.send) sendExecLogWA(log,d.phone); };
+  const autoSave=(d0,opt={})=>{ const d=fixFrom&&!savedLog?{...d0,replacesId:fixFrom.id,replaces:fixFrom.docNum}:d0; if(opt.draft){ const _dl=onSave({...d,draft:true},savedLog); if(aiDraft&&aiDraft.hid&&_dl) aiHistUpd(aiDraft.hid,{logId:_dl.id}); showToast("📝 נשמר כטיוטה — אפשר להשלים מיומני הביצוע"); onClose(); return; } const log=onSave(d,savedLog); if(aiDraft&&aiDraft.hid&&log) aiHistUpd(aiDraft.hid,{logId:log.id}); setSavedLog(log); setPreviewData(d); setAutoInv(opt.inlineDoc?{inline:opt.inlineDoc}:(!!opt.invoice||!!(aiDraft&&aiDraft.wantInvoice))); setStep("preview"); if(opt.send) sendExecLogWA(log,d.phone); };
 
   const handleCreateInvoice=()=>{
     const vat=Math.round(appt.price*0.18);
@@ -15521,7 +15624,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "313";
+const APP_BUILD = "314";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}

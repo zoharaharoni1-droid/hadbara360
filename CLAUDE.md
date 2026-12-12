@@ -28,6 +28,7 @@ Phone (<900px) = clean, minimal (extra actions behind +, explanations only with 
 | Send dialog phone | `SendModal` gathers phone from log, linked log, appt, customer (id or normalized name) and doc; typed phone fills a blank customer phone via `window.__h360CustPatch` |
 | Unsigned official docs | `UnsignedBanner` (invoices screen, one-tap sign all), accountant report `acctAudit` + async `guard` asks to sign before export (`signAll`) |
 | Invoices / receipts | `function DocModal(`, `printDoc`, `docPrefillFromLog`, `LOG_PAY_TO_DOC`, `PAY_METHODS_DOC` |
+| Invoice inside the exec log | ExecLogForm box `#sec-inv` ("＋ 🧾 חשבונית", state `invOn`/`invOv` = only the fields the user changed), `LOG_INV_TYPES`, `logInvSpec` (log prefill + overrides), `logInvRec`, `logInvProblems` (blocks save), `logInvIssue` (same checks as DocModal.save: signature, `nextOfficialSeq`, one-line confirm; number only at issue time). Preview "👁️ צפה בשניהם" = log HTML then `docHtml({preview:true})`. "🧾 הפק ושלח" → `onPreview(data,{inlineDoc:{ov,send:true}})` → parent `setAutoInv({inline})` → ExecLogPreview issues, saves via `onSaveDoc`, opens `sendLogAndDocWA`; on fail/cancel shows a banner and "🧾 חשבונית" opens DocModal with the user's overrides. Keep in step with DocModal.save if its rules change. |
 | Customers | `custSuggest`, `custFindByPhone`, `ensureCustomerFor`, `custMergeData`, `custDocName` |
 | Voice input | `MicButton` → edge function `transcribe` |
 
