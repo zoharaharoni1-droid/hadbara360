@@ -1384,7 +1384,7 @@ const suggestFromHistory = (logs, workerName, matNames, pests) => {
   const P=new Set(pests||[]);
   return sameMats.find(l=>(l.pest||[]).some(p=>P.has(p))) || sameMats[0] || mine.find(l=>names(l).some(n=>matNames.includes(n))&&(l.pest||[]).some(p=>P.has(p))) || null;
 };
-const PEST_TYPES_LOG = ["תיקן אמריקאי","תיקן גרמני","נמלים","עכברים","חולדות","מכרסמים","פרעושים","יתושים","זבובים","דבורים","צרעות","חרקי מזון","כיני יונים"];
+const PEST_TYPES_LOG = ["תיקן אמריקאי","תיקן גרמני","נמלים","פרעושים","עכברים","חולדות","מכרסמים","יתושים","זבובים","דבורים","צרעות","חרקי מזון","כיני יונים"];
 const FOOD_PESTS = ["חדקונית האורז","חדקונית החיטה","אורזית","עש הקמח ההודי","עש הקמח הים-תיכוני","חיפושית הטבק","חיפושית התרופות","חיפושית קמח (קמחית)","מסורית הדגנים"];
 // היקף הטיפול — נגזר מהזמנת העבודה (סוג נכס, חדרים, קומה, חצר, אזורים משותפים)
 function scopeFromProperty(p){
@@ -3216,7 +3216,18 @@ function PlaceEditor({place,onChange}){
   </div>;
 }
 // ── כרטיס מתקפל ביומן הביצוע (נוח לטלפון): כותרת + סיכום, נפתח לעריכה וסוגר ב"סיום"
-function ExecSec({id,icon,title,summary,state,open,onToggle,onNext,children,flat}){
+function ExecSec({id,icon,title,summary,state,open,onToggle,onNext,children,flat,card}){
+  // ⚡ מצב מהיר (טלפון): הסעיפים מחוברים לכרטיס אחד לכל נושא, כותרת קטנה, בלי מסגרת לכל סעיף
+  if(card){ const first=card.pos==="first"||card.pos==="only", last=card.pos==="last"||card.pos==="only", bd="1px solid #dbe3ec";
+    return <div id={"sec-"+id} style={{order:card.order,background:"#fff",borderLeft:bd,borderRight:bd,borderTop:first?bd:"none",borderBottom:last?bd:"none",borderRadius:first&&last?14:first?"14px 14px 0 0":last?"0 0 14px 14px":0,marginTop:first?10:0,padding:first?"10px 12px 8px":"2px 12px 8px",scrollMarginTop:70}}>
+      {first&&card.group&&<div style={{fontWeight:800,fontSize:16,color:"#0f172a",marginBottom:4}}>{card.group}</div>}
+      <div style={{display:"flex",alignItems:"center",gap:6,margin:"0 0 6px",paddingTop:first&&card.group?2:7,borderTop:first?"none":"1px solid #eef2f7"}}>
+        <span style={{fontSize:13}}>{icon}</span><span style={{flex:1,fontWeight:700,fontSize:13,color:"#475569"}}>{title}</span>
+        {state==="req"&&<span style={{fontSize:10.5,fontWeight:700,color:"#b91c1c",background:"#fee2e2",borderRadius:20,padding:"1px 7px"}}>חובה</span>}
+        {card.fold&&<button type="button" onClick={card.onFold} style={{border:"none",background:"none",color:"#2563eb",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:0}}>{card.folded?"הצג / ערוך ▾":"סגור ▴"}</button>}
+      </div>
+      {card.fold&&card.folded?<div onClick={card.onFold} style={{fontSize:13.5,color:summary?"#0f172a":"#94a3b8",cursor:"pointer",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{summary||"לא מולא — לחץ להוספה"}</div>:children}
+    </div>; }
   if(flat) return <div id={"sec-"+id} style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,marginBottom:12,padding:"12px 14px",scrollMarginTop:70}}>
     <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,paddingBottom:8,borderBottom:"1px solid #eef2f7"}}>
       <span style={{fontSize:18}}>{icon}</span><span style={{flex:1,fontWeight:800,fontSize:15}}>{title}</span>
@@ -4101,8 +4112,10 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
   const [invOn,setInvOn]=useState(false); const [invOv,setInvOv]=useState({}); // 🧾 חשבונית בתוך היומן
   // סוג היומן — נשמר לכל מדביר: "steps" לפי שלבים / "flat" רציף
   const modeKey="h360_logmode_"+String(defaultWorker.name||"x");
-  const [logMode,setLogModeS]=useState(()=>{ try{ return localStorage.getItem(modeKey)||"steps"; }catch(e){ return "steps"; } });
+  const [logMode,setLogModeS]=useState(()=>{ const d=typeof window!=="undefined"&&window.innerWidth<900?"cards":"steps"; try{ return localStorage.getItem(modeKey)||d; }catch(e){ return d; } });
   const setLogMode=m=>{ setLogModeS(m); try{ localStorage.setItem(modeKey,m); }catch(e){} };
+  const elWide=useWide(); const lm=logMode==="cards"&&elWide?"flat":logMode; const cardsOn=lm==="cards"; // ⚡ מהיר — רק בטלפון; במחשב רציף
+  const [moreOpen,setMoreOpen]=useState(false); const [unfold,setUnfold]=useState({});
   const [openSec,setOpenSec]=useState(()=>{ const c=initialData?.clientName||prefillAppt?.customerName; const a=initialData?.address||prefillAppt?.address; return c&&a?((initialData?.pest||prefillAppt?.pestType)?"chem":"pests"):"client"; });
   // חוזה אחזקה של המקום (לבדיקת תחנות האכלה)
   const contract=(maintenance||[]).find(m=>!m.deleted&&(String(m.id)===String(initialData?.maintenanceId??prefillAppt?.maintenanceId)))
@@ -4366,7 +4379,11 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
 
   const SEC_ORDER=["client","service","place","pests",...(f.services.length?["findings"]:[]),...(f.exterminate||f.materials.length?["chem"]:[]),...(stations.length?["stations"]:[]),"devices",...(f.exterminate?["reentry"]:[]),"instr","notes","pay","worker"];
   const goNext=id=>{const i=SEC_ORDER.indexOf(id); const nx=SEC_ORDER[i+1]||null; setOpenSec(nx); setTimeout(()=>{try{const el=document.getElementById("sec-"+(nx||id)); if(el) el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},80);};
-  const sec=(id,icon,title,summary,state,children)=><ExecSec key={id} flat={logMode==="flat"} id={id} icon={icon} title={title} summary={summary} state={state} open={openSec===id} onToggle={()=>setOpenSec(o=>o===id?null:id)} onNext={()=>goNext(id)}>{children}</ExecSec>;
+  const CARD_ORD={client:1,place:2,service:3,pests:4,findings:5,chem:6,stations:7,reentry:8,instr:9,notes:10,devices:11,terms:12,warranty:13,worker:14,pay:20};
+  const CARD_GRP={client:"👤 לקוח ומקום",service:"🐛 ההדברה",pay:"💳 תשלום"}; const CARD_MORE=["devices","terms","warranty","worker"]; const CARD_FOLD=["instr",...CARD_MORE];
+  const cardOf=id=>!cardsOn?null:{order:CARD_ORD[id]||12,group:CARD_GRP[id],pos:id==="pay"?"only":(id==="client"||id==="service")?"first":id==="place"?"last":"mid",
+    fold:CARD_FOLD.includes(id),folded:!unfold[id],onFold:()=>setUnfold(u=>({...u,[id]:!u[id]}))};
+  const sec=(id,icon,title,summary,state,children)=>cardsOn&&CARD_MORE.includes(id)&&!moreOpen?null:<ExecSec key={id} card={cardOf(id)} flat={lm==="flat"} id={id} icon={icon} title={title} summary={summary} state={state} open={openSec===id} onToggle={()=>setOpenSec(o=>o===id?null:id)} onNext={()=>goNext(id)}>{children}</ExecSec>;
   const placeSum=placeToScope(f.place,f.unit).join(" · ");
   const reSum=REENTRY_GROUPS.filter(g=>f.reentry[g.k]).map(g=>g.l.split(" ")[0]+" "+hrsLabel(f.reentry[g.k])).join(" · ");
   const pickCust=(c)=>{
@@ -4375,7 +4392,8 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
         setF(x=>({...x,customerId:c.id,clientName:custDocName(c)||x.clientName,contactName:c.contactName||"",clientKind:c.contactName?"biz":"private",placeName:c.placeName||(c.contactName?c.name:""),docDraft:null,taxId:c.taxId||"",address:c.address?navAddr(c.address):x.address,unit:unitLine({floor:c.floor,aptNum:c.aptNum,entrance:c.entrance})||unitFromAddr(c.address)||x.unit,phone:c.phone?normILPhone(c.phone):x.phone,
           structureType:ST.includes(c.propertyType)?c.propertyType:(x.structureType||""),scope:scopeFromProperty({...c,rooms:""})}));
       };
-  return <StLinkCtx.Provider value={stLink}><TplFocusCtx.Provider value={tplFocus}><CompactCtx.Provider value={logMode==="flat"}><div ref={elRef} onInputCapture={()=>{userTouched.current=true;}} onClickCapture={e=>{ if(!elDraft&&e.target.closest&&e.target.closest("button,input,label,select,textarea")) userTouched.current=true; }} style={{color:"#0f172a",paddingBottom:8}}>
+  return <StLinkCtx.Provider value={stLink}><TplFocusCtx.Provider value={tplFocus}><CompactCtx.Provider value={lm!=="steps"}><div ref={elRef} className={cardsOn?"elc":undefined} onInputCapture={()=>{userTouched.current=true;}} onClickCapture={e=>{ if(!elDraft&&e.target.closest&&e.target.closest("button,input,label,select,textarea")) userTouched.current=true; }} style={{color:"#0f172a",paddingBottom:8,...(cardsOn?{display:"flex",flexDirection:"column"}:{})}}>
+    {cardsOn&&<style>{`.elc input:not([type=checkbox]):not([type=radio]),.elc select,.elc textarea{padding:7px 9px!important;font-size:14.5px!important}.elc label{margin-bottom:2px!important;font-size:12px!important}.elc div[style*="margin-bottom: 12px"]{margin-bottom:6px!important}.elc div[style*="margin-bottom: 10px"]{margin-bottom:6px!important}.elc textarea{min-height:64px!important;height:72px}`}</style>}
     {elDraft&&<div style={{background:"#fffbeb",border:"2px solid #f59e0b",borderRadius:12,padding:"10px 12px",marginBottom:10}}>
       <b style={{display:"block",fontSize:15,color:"#92400e",marginBottom:4}}>📝 יש כאן יומן שהתחלת ולא נשמר</b>
       <div style={{fontSize:13,color:"#78350f",marginBottom:8}}>מ־{new Date(elDraft.at).toLocaleString("he-IL",{day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit"})}{(elDraft.f.pest||[]).length?" · "+elDraft.f.pest.join(", "):""}{(elDraft.f.materials||[]).length?" · "+elDraft.f.materials.map(m=>m.name).join(", "):""}</div>
@@ -4391,9 +4409,9 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
       <span style={{flex:1}}>🧠 מולא לפי הזיכרון: {memNote.pests.join(", ")}{memNote.same&&memNote.ptype?" ב"+memNote.ptype:""} ({memNote.n>1?memNote.n+" יומנים קודמים":"יומן קודם"}) — נגיעות, ממצאים{memNote.mats?", חומרים ואזורים":""} ואחריות. בדוק ושנה מה שצריך.</span>
       <button type="button" onClick={memCancel} style={{border:"1px solid #c4b5fd",background:"#fff",color:"#5b21b6",borderRadius:8,padding:"5px 10px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>↩ בטל</button>
       <button type="button" onClick={()=>setMemNote(null)} style={{border:"none",background:"none",color:"#64748b",cursor:"pointer",fontSize:14}}>✕</button></div>}
-    <ExecSmartFill startClosed={!!aiR} onApply={r=>fillWithHighlight(elRef,()=>applySmart(r))} chemNames={chemNames} memory={chemMem} value={f.freeText||""} onChange={v=>set("freeText",v)}/>
-    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4,background:"#e2e8f0",borderRadius:12,padding:4,marginBottom:12}}>
-      {[["steps","🪜 יומן ביצוע לפי שלבים"],["flat","📄 יומן ביצוע רציף"]].map(([k,l])=><button key={k} type="button" onClick={()=>setLogMode(k)} style={{padding:"9px 6px",borderRadius:9,border:"none",background:logMode===k?"#fff":"transparent",color:logMode===k?"#1e3a8a":"#475569",fontSize:14,fontWeight:logMode===k?800:600,cursor:"pointer",fontFamily:"inherit",boxShadow:logMode===k?"0 1px 3px rgba(0,0,0,0.12)":"none"}}>{l}</button>)}
+    <ExecSmartFill startClosed={!!aiR||cardsOn} onApply={r=>fillWithHighlight(elRef,()=>applySmart(r))} chemNames={chemNames} memory={chemMem} value={f.freeText||""} onChange={v=>set("freeText",v)}/>
+    <div style={{display:"grid",gridTemplateColumns:elWide?"1fr 1fr":"1fr 1fr 1fr",gap:4,background:"#e2e8f0",borderRadius:12,padding:4,marginBottom:12}}>
+      {[...(elWide?[]:[["cards","⚡ מהיר"]]),["steps",elWide?"🪜 יומן ביצוע לפי שלבים":"🪜 שלבים"],["flat",elWide?"📄 יומן ביצוע רציף":"📄 רציף"]].map(([k,l])=><button key={k} type="button" onClick={()=>setLogMode(k)} style={{padding:"9px 6px",borderRadius:9,border:"none",background:lm===k?"#fff":"transparent",color:lm===k?"#1e3a8a":"#475569",fontSize:14,fontWeight:lm===k?800:600,cursor:"pointer",fontFamily:"inherit",boxShadow:lm===k?"0 1px 3px rgba(0,0,0,0.12)":"none"}}>{l}</button>)}
     </div>
     {sec("client","👤","לקוח",[f.clientName,f.address].filter(Boolean).join(" · "),f.clientName&&f.address?"ok":"req",<>
     {/* בחירת לקוח קיים — ממלא שם, כתובת, טלפון וסוג מבנה */}
@@ -4605,8 +4623,8 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
       </div>
       {f.paymentStatus==="paid"&&<div>
         <div style={{fontSize:12,color:CLR.muted,fontWeight:600,marginBottom:5}}>איך שולם? *</div>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6,marginBottom:8}}>{[...PAY_METHODS,"אחר"].filter((m,i)=>logMode!=="flat"||payMore||i<3||m===f.paymentMethod||(m==="אחר"&&f.paymentMethod&&!PAY_METHODS.includes(f.paymentMethod))).map(m=>{const custom=!!f.paymentMethod&&!PAY_METHODS.includes(f.paymentMethod); const on=m==="אחר"?(custom||f.paymentMethod==="אחר"):f.paymentMethod===m;return <button key={m} type="button" onClick={()=>set("paymentMethod",m==="אחר"?(on?"":"אחר"):(on?"":m))} style={{padding:"8px 6px",borderRadius:8,border:"1.5px solid "+(on?"#dc2626":"#fecaca"),background:on?"#dc2626":"#fff",color:on?"#fff":"#7f1d1d",fontSize:14,fontWeight:on?700:500,cursor:"pointer",fontFamily:"inherit"}}>{m==="אחר"&&custom?f.paymentMethod:m}</button>;})}</div>
-        {logMode==="flat"&&!payMore&&<button type="button" onClick={()=>setPayMore(true)} style={{width:"100%",marginTop:-2,marginBottom:8,padding:"7px",borderRadius:8,border:"1.5px dashed #fecaca",background:"#fff",color:"#7f1d1d",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>+ עוד צורות תשלום (PayBox, אשראי, צ'ק, אחר)</button>}
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6,marginBottom:8}}>{[...PAY_METHODS,"אחר"].filter((m,i)=>lm==="steps"||payMore||i<3||m===f.paymentMethod||(m==="אחר"&&f.paymentMethod&&!PAY_METHODS.includes(f.paymentMethod))).map(m=>{const custom=!!f.paymentMethod&&!PAY_METHODS.includes(f.paymentMethod); const on=m==="אחר"?(custom||f.paymentMethod==="אחר"):f.paymentMethod===m;return <button key={m} type="button" onClick={()=>set("paymentMethod",m==="אחר"?(on?"":"אחר"):(on?"":m))} style={{padding:"8px 6px",borderRadius:8,border:"1.5px solid "+(on?"#dc2626":"#fecaca"),background:on?"#dc2626":"#fff",color:on?"#fff":"#7f1d1d",fontSize:14,fontWeight:on?700:500,cursor:"pointer",fontFamily:"inherit"}}>{m==="אחר"&&custom?f.paymentMethod:m}</button>;})}</div>
+        {lm!=="steps"&&!payMore&&<button type="button" onClick={()=>setPayMore(true)} style={{width:"100%",marginTop:-2,marginBottom:8,padding:"7px",borderRadius:8,border:"1.5px dashed #fecaca",background:"#fff",color:"#7f1d1d",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>+ עוד צורות תשלום (PayBox, אשראי, צ'ק, אחר)</button>}
         {f.paymentMethod&&!PAY_METHODS.includes(f.paymentMethod)&&<Inp label="צורת תשלום אחרת" value={f.paymentMethod==="אחר"?"":f.paymentMethod} onChange={v=>set("paymentMethod",v||"אחר")} placeholder="למשל: צ'ק דחוי ל-15/11, שני תשלומים..."/>}
         <div style={{maxWidth:240}}><Inp label="סכום שהתקבל בפועל (₪)" type="number" value={f.paymentAmount} onChange={v=>set("paymentAmount",v)}/></div>
         {f.agreedPrice&&f.paymentAmount&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)&&<div style={{fontSize:13,color:"#991b1b",fontWeight:700}}>נשארה יתרה של ₪{parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)} — תירשם כחוב</div>}
@@ -4657,14 +4675,21 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
       <button onClick={addExtraWorker} style={{marginTop:10,background:"none",border:"1px dashed #86efac",borderRadius:8,padding:"6px 14px",fontSize:12,color:CLR.primary,cursor:"pointer",fontFamily:"inherit",width:"100%"}}>+ הוסף מדביר נוסף</button>
     </div>
     </>)}
+    {cardsOn&&(()=>{ const reqMiss=CARD_MORE.filter(k=>k==="worker"&&!f.workerName); const lbl={devices:"מוצרי הדברה",terms:"מהות הטיפול",warranty:"אחריות",worker:"מדביר"};
+      const sum=[f.devices.length?f.devices.length+" מוצרים":"",(f.terms||[]).length?"מהות הטיפול ✓":"",warrShort(f)?"אחריות ✓":"",f.workerName||""].filter(Boolean).join(" · ");
+      return <div style={{order:15,background:"#fff",borderLeft:"1px solid #dbe3ec",borderRight:"1px solid #dbe3ec",borderBottom:"1px solid #dbe3ec",borderRadius:"0 0 14px 14px",padding:"6px 12px 10px"}}>
+        <button type="button" onClick={()=>setMoreOpen(o=>!o)} style={{width:"100%",display:"flex",alignItems:"center",gap:6,border:"1.5px dashed "+(reqMiss.length?"#fca5a5":"#cbd5e1"),background:moreOpen?"#f8fafc":"#fff",borderRadius:10,padding:"8px 10px",fontSize:13.5,fontWeight:700,color:"#334155",cursor:"pointer",fontFamily:"inherit",textAlign:"right"}}>
+          <span>{moreOpen?"− פחות":"＋ עוד"}</span><span style={{flex:1,fontWeight:400,color:"#64748b",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{moreOpen?"":(sum||CARD_MORE.map(k=>lbl[k]).join(" · "))}</span>
+          {reqMiss.length>0&&<span style={{fontSize:11,fontWeight:700,color:"#b91c1c",background:"#fee2e2",borderRadius:20,padding:"1px 7px"}}>חסר: {reqMiss.map(k=>lbl[k]).join(", ")}</span>}
+        </button></div>; })()}
     {(()=>{ const invData={...f,paymentDone:f.paymentStatus==="paid",structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),apptId:prefillAppt?.id||null};
       const sp=logInvSpec(invData,customers,invOv); const T=DOC_TYPES[sp.type]||{}; const setO=(k,v)=>setInvOv(o=>({...o,[k]:v}));
-      if(!invOn) return <button type="button" id="sec-inv" onClick={()=>setInvOn(true)} style={{width:"100%",marginTop:10,padding:"11px 12px",borderRadius:12,border:"1.5px dashed #0f766e",background:"#f0fdfa",color:"#0f766e",fontSize:15,fontWeight:800,cursor:"pointer",fontFamily:"inherit",textAlign:"right",display:"flex",alignItems:"center",gap:8}}>
+      if(!invOn) return <button type="button" id="sec-inv" onClick={()=>setInvOn(true)} style={{order:21,width:"100%",marginTop:10,padding:"11px 12px",borderRadius:12,border:"1.5px dashed #0f766e",background:"#f0fdfa",color:"#0f766e",fontSize:15,fontWeight:800,cursor:"pointer",fontFamily:"inherit",textAlign:"right",display:"flex",alignItems:"center",gap:8}}>
         <span style={{fontSize:18}}>＋</span><span style={{flex:1}}>🧾 חשבונית — לצאת יחד עם היומן</span></button>;
       const tot=sp.type==="קבלה"?(parseFloat(sp.payAmount)||0):docTotals([{desc:sp.desc,qty:"1",price:sp.price}],true,null,false).total;
       const inp={width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:15,boxSizing:"border-box",background:"#fff",fontFamily:"inherit"};
       const lb={fontSize:12.5,color:"#475569",fontWeight:600,display:"block",margin:"8px 0 3px"};
-      return <div id="sec-inv" style={{marginTop:10,border:"1.5px solid "+(T.color||"#0f766e"),borderRadius:14,background:"#fff",padding:"10px 12px"}}>
+      return <div id="sec-inv" style={{order:21,marginTop:10,border:"1.5px solid "+(T.color||"#0f766e"),borderRadius:14,background:"#fff",padding:"10px 12px"}}>
         <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
           <b style={{fontSize:15,color:"#0f172a",flex:1}}>🧾 חשבונית — תצא יחד עם היומן</b>
           <button type="button" onClick={()=>{ setInvOn(false); setInvOv({}); }} style={{border:"1px solid #e2e8f0",background:"#fff",borderRadius:8,padding:"4px 8px",fontSize:12.5,color:"#64748b",cursor:"pointer",fontFamily:"inherit"}}>✕ בלי חשבונית</button>
@@ -4691,7 +4716,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
           <span className="h360-hint" style={{marginRight:"auto",fontSize:12,color:"#64748b"}}>המספר נקבע רק ברגע ההפקה</span>
         </div>
       </div>; })()}
-    <div style={{position:"sticky",bottom:0,zIndex:20,background:"rgba(248,250,252,0.97)",backdropFilter:"blur(6px)",padding:"6px 0 calc(6px + env(safe-area-inset-bottom))",marginTop:6,borderTop:"1px solid #e2e8f0"}}>
+    <div style={{order:30,position:"sticky",bottom:0,zIndex:20,background:"rgba(248,250,252,0.97)",backdropFilter:"blur(6px)",padding:"6px 0 calc(6px + env(safe-area-inset-bottom))",marginTop:6,borderTop:"1px solid #e2e8f0"}}>
     {(()=>{
       const buildData=()=>({...f,reentry:Object.fromEntries(Object.entries(f.reentry||{}).map(([k,v])=>[k,v==="__o"?"":v])),pestLevels:Object.fromEntries(levelPests.map(p=>[p,f.pestLevels[p]])),monitor:Object.fromEntries(Object.entries(f.monitor||{}).filter(([p])=>allPests.includes(p))),pestLevel:[...new Set(levelPests.map(p=>f.pestLevels[p]))].length===1?f.pestLevels[levelPests[0]]:"",paymentDone:f.paymentStatus==="paid",paymentDebt:f.paymentStatus==="debt"?(f.paymentDebt||f.agreedPrice):(f.paymentStatus==="paid"&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)?String(parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)):""),scope:placeToScope(f.place,f.unit),structureType:(f.place&&f.place.type)||f.structureType||"",pest:allPests,workerName:f.workerName,workerLicense:f.workerLicense,workerLicenseType:f.workerLicenseType,extraWorkers:f.extraWorkers,maintenanceId:contract?contract.id:(prefillAppt?.maintenanceId||null),stationChecks:stations.length?checks.filter(c=>c.activity||c.baitReplaced).map(c=>({...c,...stMeta(c.num)})):[],stationChanges:stEdits});
       const problems=send=>{ const P=[]; const add=(sec,label,block)=>P.push({sec,label,block:!!block});
@@ -4716,7 +4741,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
       const invSpecNow=()=>logInvSpec({...buildData(),apptId:prefillAppt?.id||null},customers,invOv);
       const finish=(send,inv)=>{ setReview(null); if(inv==="inline") onPreview(buildData(),{send:false,inlineDoc:{ov:invOv,send:true}}); else onPreview(buildData(),{send,invoice:!!inv}); };
       const go=(send,inv)=>{ setReview(null); setShowPrev({send:!!send,inv:!!inv}); };
-      const jump=sec=>{ setReview(null); setShowPrev(false); if(logMode!=="flat"&&sec!=="inv") setOpenSec(sec); setTimeout(()=>{try{const el=document.getElementById("sec-"+sec); if(el) el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},120); };
+      const jump=sec=>{ setReview(null); setShowPrev(false); if(cardsOn){ if(CARD_MORE.includes(sec)) setMoreOpen(true); if(CARD_FOLD.includes(sec)) setUnfold(u=>({...u,[sec]:true})); } else if(lm!=="flat"&&sec!=="inv") setOpenSec(sec); setTimeout(()=>{try{const el=document.getElementById("sec-"+sec); if(el) el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},120); };
       const prevHtml=()=>{ const d=buildData(); const lg=execLogHtml({company:COMPANY,docNum:"טיוטה",log:{...d,workerDocName:d.workerName},chemicals:CHEMICALS});
         if(!invOn) return lg; let ih=""; try{ ih=docHtml({...logInvRec(invSpecNow(),[],{workerName:d.workerName}),preview:true}); }catch(e){ ih="<div>לא ניתן להציג את החשבונית</div>"; }
         return lg+'<div style="margin:26px 0 18px;padding:10px 12px;border-radius:10px;background:#f0fdfa;border:1.5px solid #0f766e;color:#0f766e;font-weight:800;font-size:15px;text-align:center">🧾 החשבונית שתצא יחד עם היומן ↓</div>'+ih; };
@@ -15624,7 +15649,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "314";
+const APP_BUILD = "315";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
