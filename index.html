@@ -2988,7 +2988,7 @@ const FEAT_AREAS={"חצר / גינה":["חצר","גינה"],"בורות ביוב
 const OUT_METHODS=["ריסוס","תחנת האכלה","ערפול","פיזור גרגירים"];
 function areasForMat(method,feats){ const base=APPLY_AREAS[method]||DEFAULT_AREAS; const pref=[]; (feats||[]).forEach(f=>(FEAT_AREAS[f]||[f]).forEach(a=>{ if(base.includes(a)||OUT_METHODS.includes(method||"ריסוס")) pref.push(a); }));
   const P=[...new Set(pref)]; return [...P,...base.filter(a=>!P.includes(a))]; }
-function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[],placeFeats=[],placeType=""}){
+function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[],placeFeats=[],placeType="",startClosed=false}){
   const stLk=React.useContext(StLinkCtx);
   const reg=useRegProducts();
   const [q,setQ]=useState("");
@@ -2997,7 +2997,7 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
   const [customChem,setCustomChem]=useState("");
   const [customCat,setCustomCat]=useState("spray");
   const [showCustom,setShowCustom]=useState(false);
-  const [browse,setBrowse]=useState(selected.length===0);
+  const [browse,setBrowse]=useState(selected.length===0&&!startClosed);
   const [openMat,setOpenMat]=useState(null);
   const TREAT_OPTIONS=["ריסוס","ג'ל","תחנת האכלה","פיזור גרגירים","אבקה","ערפול","השמדת קן","אחר"];
   const byName=React.useMemo(()=>{const m={}; reg.forEach(r=>{m[r[0]]=r;}); return m;},[reg]);
@@ -3216,17 +3216,26 @@ function PlaceEditor({place,onChange}){
   </div>;
 }
 // ── כרטיס מתקפל ביומן הביצוע (נוח לטלפון): כותרת + סיכום, נפתח לעריכה וסוגר ב"סיום"
+// ⚡ יומן מהיר — רכיבים קטנים (שדות צפופים, צ׳יפים), אותו מבנה נתונים כמו היומן הרגיל
+const EC={inp:{width:"100%",boxSizing:"border-box",padding:"7px 9px",borderRadius:8,border:"1px solid #cbd5e1",fontSize:15,fontFamily:"inherit",background:"#fff",color:"#0f172a"},
+  lb:{display:"block",fontSize:11.5,color:"#64748b",margin:"6px 0 2px",fontWeight:500},
+  chip:(on,c)=>({display:"inline-flex",alignItems:"center",gap:3,border:"1px solid "+(on?(c||"#16a34a"):"#cbd5e1"),background:on?(c?c+"18":"#dcfce7"):"#fff",color:on?(c||"#14532d"):"#0f172a",borderRadius:16,padding:"5px 11px",fontSize:13.5,fontWeight:on?700:500,cursor:"pointer",fontFamily:"inherit",margin:"0 0 5px 5px",lineHeight:1.3}),
+  add:{display:"inline-flex",alignItems:"center",border:"1px dashed #60a5fa",background:"#fff",color:"#2563eb",borderRadius:16,padding:"5px 11px",fontSize:13.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",margin:"0 0 5px 5px"},
+  seg:{display:"grid",gridAutoFlow:"column",gridAutoColumns:"1fr",background:"#eef2f7",borderRadius:9,padding:3,gap:3},
+  segB:on=>({border:on?"1px solid #cbd5e1":"1px solid transparent",background:on?"#fff":"transparent",borderRadius:7,padding:"6px 4px",fontSize:14,fontWeight:on?700:500,color:on?"#0f172a":"#475569",cursor:"pointer",fontFamily:"inherit"})};
+function ECF({label,value,onChange,ph,list,type,im,req}){ return <div style={{minWidth:0}}><label style={EC.lb}>{label}{req?" *":""}</label><input value={value||""} onChange={e=>onChange(e.target.value)} placeholder={ph||""} list={list} type={type||"text"} inputMode={im} autoComplete="off" style={EC.inp}/></div>; }
+function ECG({cols,children}){ return <div style={{display:"grid",gridTemplateColumns:(cols||"1 1").split(" ").map(c=>"minmax(0,"+c+"fr)").join(" "),gap:6}}>{children}</div>; }
 function ExecSec({id,icon,title,summary,state,open,onToggle,onNext,children,flat,card}){
   // ⚡ מצב מהיר (טלפון): הסעיפים מחוברים לכרטיס אחד לכל נושא, כותרת קטנה, בלי מסגרת לכל סעיף
   if(card){ const first=card.pos==="first"||card.pos==="only", last=card.pos==="last"||card.pos==="only", bd="1px solid #dbe3ec";
     return <div id={"sec-"+id} style={{order:card.order,background:"#fff",borderLeft:bd,borderRight:bd,borderTop:first?bd:"none",borderBottom:last?bd:"none",borderRadius:first&&last?14:first?"14px 14px 0 0":last?"0 0 14px 14px":0,marginTop:first?10:0,padding:first?"10px 12px 8px":"2px 12px 8px",scrollMarginTop:70}}>
       {first&&card.group&&<div style={{fontWeight:800,fontSize:16,color:"#0f172a",marginBottom:4}}>{card.group}</div>}
-      <div style={{display:"flex",alignItems:"center",gap:6,margin:"0 0 6px",paddingTop:first&&card.group?2:7,borderTop:first?"none":"1px solid #eef2f7"}}>
+      {!card.noHead&&<div style={{display:"flex",alignItems:"center",gap:6,margin:"0 0 6px",paddingTop:first&&card.group?2:7,borderTop:first?"none":"1px solid #eef2f7"}}>
         <span style={{fontSize:13}}>{icon}</span><span style={{flex:1,fontWeight:700,fontSize:13,color:"#475569"}}>{title}</span>
         {state==="req"&&<span style={{fontSize:10.5,fontWeight:700,color:"#b91c1c",background:"#fee2e2",borderRadius:20,padding:"1px 7px"}}>חובה</span>}
         {card.fold&&<button type="button" onClick={card.onFold} style={{border:"none",background:"none",color:"#2563eb",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",padding:0}}>{card.folded?"הצג / ערוך ▾":"סגור ▴"}</button>}
-      </div>
-      {card.fold&&card.folded?<div onClick={card.onFold} style={{fontSize:13.5,color:summary?"#0f172a":"#94a3b8",cursor:"pointer",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{summary||"לא מולא — לחץ להוספה"}</div>:children}
+      </div>}
+      {card.body?card.body(children):card.fold&&card.folded?<div onClick={card.onFold} style={{fontSize:13.5,color:summary?"#0f172a":"#94a3b8",cursor:"pointer",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{summary||"לא מולא — לחץ להוספה"}</div>:children}
     </div>; }
   if(flat) return <div id={"sec-"+id} style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,marginBottom:12,padding:"12px 14px",scrollMarginTop:70}}>
     <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,paddingBottom:8,borderBottom:"1px solid #eef2f7"}}>
@@ -4381,8 +4390,100 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
   const goNext=id=>{const i=SEC_ORDER.indexOf(id); const nx=SEC_ORDER[i+1]||null; setOpenSec(nx); setTimeout(()=>{try{const el=document.getElementById("sec-"+(nx||id)); if(el) el.scrollIntoView({behavior:"smooth",block:"start"});}catch(e){}},80);};
   const CARD_ORD={client:1,place:2,service:3,pests:4,findings:5,chem:6,stations:7,reentry:8,instr:9,notes:10,devices:11,terms:12,warranty:13,worker:14,pay:20};
   const CARD_GRP={client:"👤 לקוח ומקום",service:"🐛 ההדברה",pay:"💳 תשלום"}; const CARD_MORE=["devices","terms","warranty","worker"]; const CARD_FOLD=["instr",...CARD_MORE];
+  // ⚡ גוף קומפקטי לכל סעיף במצב מהיר (כותב לאותם שדות בדיוק)
+  const [pkOpen,setPkOpen]=useState(false); const [placeOther,setPlaceOther]=useState(false); const [roomsOpen,setRoomsOpen]=useState(false); const [ecSvc,setEcSvc]=useState(false);
+  const CARD_BODY={
+    client:()=>{ const biz=f.clientKind?f.clientKind==="biz":!!f.contactName; const place=f.placeName!=null?f.placeName:(f.contactName?f.clientName:"");
+      const doc=f.docDraft!=null?f.docDraft:(f.contactName&&f.placeName&&f.clientName!==f.placeName?f.clientName:""); const person=biz?(f.contactName||""):(f.clientName||"");
+      const idUpd=ch=>setF(p=>{ const cur0=p.clientKind||(p.contactName?"biz":"private"); const b0=cur0==="biz"; const pl0=p.placeName!=null?p.placeName:(p.contactName?p.clientName:""); const dc0=p.docDraft!=null?p.docDraft:(p.contactName&&p.placeName&&p.clientName!==p.placeName?p.clientName:"");
+        const x={kind:cur0,name:b0?(p.contactName||""):(p.clientName||""),phone:p.phone,place:pl0,doc:dc0,taxId:p.taxId||"",...ch}; const isB=x.kind==="biz"; const docs=isB?(String(x.doc||"").trim()||String(x.place||"").trim()||x.name):x.name;
+        const pt=(p.place&&p.place.type)||""; const flip=x.kind!==cur0&&(x.kind==="biz"?(!pt||pt==="דירה"||pt==="בית פרטי"):pt==="עסק"); const np=flip?{...(p.place||{}),type:x.kind==="biz"?"עסק":"דירה"}:p.place;
+        return {...p,place:np,structureType:flip?np.type:p.structureType,clientKind:x.kind,phone:x.phone,clientName:docs,contactName:isB?x.name:"",placeName:isB?(x.place||""):"",docDraft:isB?(x.doc||""):"",taxId:x.taxId||""}; });
+      const linked=f.customerId!=null&&f.customerId!==""; const q=biz?place:person; const sug=!linked&&String(q||"").trim().length>=2?custSuggest((customers||[]).filter(c=>!c.deleted),q).slice(0,3):[];
+      const sp=(()=>{ const parts=String(f.address||"").split(",").map(x=>x.trim()).filter(Boolean); return f.addrCity!=null?{city:f.addrCity,street:f.addrStreet||""}:{city:parts.length>1?parts[parts.length-1]:"",street:parts.length>1?parts.slice(0,-1).join(", "):(parts[0]||"")}; })();
+      const setA=(k,val)=>setF(p=>{ const c=k==="city"?val:sp.city, st=k==="street"?val:sp.street; return {...p,addrCity:c,addrStreet:st,address:[st,c].map(x=>String(x||"").trim()).filter(Boolean).join(", ")}; });
+      const u=unitParse(f.unit); const setU=(k,v)=>{ v=String(v).replace(/^\s*(קומה|קומת|דירה)\s*/,""); setF(x=>({...x,unit:unitJoin({...unitParse(x.unit),[k]:v.trim()==="קרקע"&&k==="floor"?"קרקע":v})})); };
+      return <div>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}><div style={{...EC.seg,flex:1}}>{[["private","פרטי"],["biz","עסק"]].map(([k,l])=><button key={k} type="button" onClick={()=>idUpd({kind:k})} style={EC.segB((biz?"biz":"private")===k)}>{l}</button>)}</div>
+          {linked&&<span style={{fontSize:12,color:"#166534",whiteSpace:"nowrap"}}>לקוח קיים ✓ <button type="button" onClick={()=>set("customerId",null)} style={{border:"none",background:"none",color:"#b91c1c",fontSize:12,cursor:"pointer",padding:0,fontFamily:"inherit"}}>נתק</button></span>}</div>
+        {biz?<><ECG><ECF label="שם העסק" req value={place} onChange={v=>idUpd({place:v})} ph="למשל: פיצריית יוסי"/><ECF label="איש קשר" value={person} onChange={v=>idUpd({name:v})}/></ECG>
+          <ECG><ECF label="שם במסמכים" value={doc} onChange={v=>idUpd({doc:v})} ph={place||"כמו שם העסק"}/><ECF label="ח.פ. / ע.מ" value={f.taxId} onChange={v=>idUpd({taxId:v})} im="numeric"/></ECG></>
+          :<ECF label="שם" req value={person} onChange={v=>idUpd({name:v})}/>}
+        {sug.length>0&&<div style={{marginTop:4}}>{sug.map(c=><button key={c.id} type="button" onClick={()=>{ pickCust(c); showToast("✓ נבחר לקוח קיים — הפרטים מולאו"); }} style={EC.chip(false)}>👤 {custDocName(c)||c.name}{c.address?" · "+String(c.address).split(",")[0]:""}</button>)}</div>}
+        <ECG><ECF label="טלפון" req value={f.phone} onChange={v=>idUpd({phone:v})} type="tel" im="tel"/><ECF label="טלפון נוסף" value={f.placePhone} onChange={v=>set("placePhone",v)} type="tel" im="tel" ph="משרד / מקום"/></ECG>
+        <div style={{borderTop:"1px solid #eef2f7",margin:"8px 0 0"}}/>
+        <ECG><ECF label="עיר" req value={sp.city} onChange={v=>setA("city",v)} list="el-cities" ph="התחילו להקליד…"/><ECF label="רחוב ומספר" req value={sp.street} onChange={v=>setA("street",v)} list="el-streets" ph="הרצל 12"/></ECG>
+        <datalist id="el-cities">{elCities.map(c=><option key={c.code} value={c.name}/>)}</datalist><datalist id="el-streets">{elStreets.map(st=><option key={st} value={st+" "}/>)}</datalist>
+        <ECG cols="1 1 1.4">{(f.place||{}).type!=="בניין משותף"?<><ECF label="קומה" value={u.floor} onChange={v=>setU("floor",v)} ph="—"/><ECF label="דירה" value={u.aptNum} onChange={v=>setU("aptNum",v)} ph="—"/></>:<><div/><div/></>}<ECF label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/></ECG>
+        <SameAddrCust f={f} customers={customers} onPick={c=>{ pickCust(c); showToast("✓ חובר ללקוח הקיים — הפרטים מולאו"); }}/>
+        {(f.place||{}).type==="בניין משותף"&&<BillToBar f={f} setF={setF}/>}
+      </div>; },
+    place:()=>{ const pl=f.place||{}; const setP=(k,v)=>set("place",{...pl,[k]:v}); const extras=pl.extras||[]; const YARD="חצר / גינה"; const yard=extras.includes(YARD); const old=extras.filter(x=>x!==YARD); const unit=pl.type==="דירה"||pl.type==="בית פרטי";
+      const types=[...PLACE_TYPES.map(t=>t==="קניון / מרכז מסחרי"?t:t),...(pl.type&&!PLACE_TYPES.includes(pl.type)?[pl.type]:[])];
+      const sel={...EC.inp,padding:"6px 8px"};
+      return <div>
+        <label style={EC.lb}>סוג המקום</label>
+        <div>{types.map(t=><button key={t} type="button" onClick={()=>setP("type",pl.type===t?"":t)} style={EC.chip(pl.type===t)}>{t==="קניון / מרכז מסחרי"?"קניון":t}</button>)}
+          {placeOther?<input autoFocus onBlur={e=>{ if(e.target.value.trim()) setP("type",e.target.value.trim()); setPlaceOther(false); }} placeholder="סוג אחר" style={{...EC.inp,width:120,display:"inline-block",padding:"5px 8px"}}/>:<button type="button" onClick={()=>setPlaceOther(true)} style={EC.add}>+ אחר</button>}</div>
+        <div><button type="button" onClick={()=>setP("extras",yard?old:[...old,YARD])} style={EC.chip(yard)}>{yard?"✓ ":""}עם חצר</button>
+          {(unit||pl.type==="בניין משותף")&&<button type="button" onClick={()=>setRoomsOpen(o=>!o)} style={EC.chip(roomsOpen||!!pl.rooms)}>{pl.rooms||(pl.levels&&pl.levels!=="1")||pl.floors?[pl.rooms?pl.rooms+" חד׳":"",pl.levels&&pl.levels!=="1"?pl.levels+" מפלסים":"",pl.floors?pl.floors+" קומות":""].filter(Boolean).join(" · "):"+ חדרים / מפלסים"}</button>}
+          {old.map(x=><button key={x} type="button" onClick={()=>setP("extras",extras.filter(y=>y!==x))} style={EC.chip(true,"#475569")}>{x} ✕</button>)}</div>
+        {roomsOpen&&unit&&<ECG><div><label style={EC.lb}>חדרים</label><select value={pl.rooms||""} onChange={e=>setP("rooms",e.target.value)} style={sel}><option value="">—</option>{["1","1.5","2","2.5","3","3.5","4","4.5","5","5.5","6","7","8","9","10"].map(o=><option key={o}>{o}</option>)}</select></div>
+          <div><label style={EC.lb}>מפלסים</label><select value={pl.levels||"1"} onChange={e=>setP("levels",e.target.value)} style={sel}>{["1","2","3","4"].map(o=><option key={o}>{o}</option>)}</select></div></ECG>}
+        {roomsOpen&&pl.type==="בניין משותף"&&<div style={{maxWidth:160}}><label style={EC.lb}>קומות בבניין</label><select value={pl.floors||""} onChange={e=>setP("floors",e.target.value)} style={sel}><option value="">—</option>{Array.from({length:30},(_,i)=>String(i+1)).map(o=><option key={o}>{o}</option>)}</select></div>}
+        {prefillAppt&&(prefillAppt.rawMsg||prefillAppt.freeText)&&<details style={{marginTop:4}}><summary style={{cursor:"pointer",fontSize:13,color:"#2563eb",fontWeight:700}}>הפרטים מההזמנה</summary><div style={{whiteSpace:"pre-wrap",fontSize:13.5,marginTop:4,background:"#f8fafc",borderRadius:8,padding:"6px 8px"}}>{prefillAppt.freeText||prefillAppt.rawMsg}</div></details>}
+      </div>; },
+    service:ch=>{ const other=ecSvc||f.services.length>0; return <div>
+        <div style={EC.seg}><button type="button" onClick={()=>set("exterminate",!f.exterminate)} style={EC.segB(f.exterminate)}>{f.exterminate?"✓ ":""}🐛 הדברה</button><button type="button" onClick={()=>setEcSvc(o=>!o)} style={EC.segB(other)}>{f.services.length?"✓ ":""}שירות אחר (ניטור, יונים…)</button></div>
+        {other&&<div style={{marginTop:6}}><GridChoice items={[...OTHER_SERVICES,...f.services.filter(x=>!OTHER_SERVICES.includes(x))]} isOn={x=>f.services.includes(x)} onToggle={x=>set("services",f.services.includes(x)?f.services.filter(y=>y!==x):[...f.services,x])} onOther={x=>{ if(!f.services.includes(x)) set("services",[...f.services,x]); }} otherLabel="שירות אחר" min={140} small limit={6}/></div>}
+      </div>; },
+    pests:()=>{ const foodOn=f.pest.includes("חרקי מזון")||f.pest.some(x=>FOOD_PESTS.includes(x));
+      const tg=x=>{ if(x==="חרקי מזון"&&foodOn) return set("pest",f.pest.filter(y=>y!=="חרקי מזון"&&!FOOD_PESTS.includes(y))); set("pest",f.pest.includes(x)?f.pest.filter(y=>y!==x):[...f.pest,x]); };
+      const mon=(p,t)=>setF(x=>{ const cur=(x.monitor||{})[p]||[]; const on=cur.includes(t); let nv=on?cur.filter(y=>y!==t):(t===MON_NONE?[MON_NONE]:[...cur.filter(y=>y!==MON_NONE),t]); return {...x,monitor:{...(x.monitor||{}),[p]:nv}}; });
+      const common=PEST_TYPES_LOG.slice(0,8), rare=PEST_TYPES_LOG.slice(8);
+      return <div>
+        {allPests.map(p=>{ const lv=levelPests.includes(p); const sel=(f.monitor||{})[p]||[]; return <div key={p} style={{border:"1px solid "+(lv&&!f.pestLevels[p]?"#fca5a5":"#e2e8f0"),borderRadius:10,padding:"6px 8px",marginBottom:6}}>
+          <div style={{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap"}}>
+            <b style={{flex:"1 1 90px",fontSize:14.5}}>{p}</b>
+            {lv&&PEST_LEVELS.map(l=>{ const on=f.pestLevels[p]===l; return <button key={l} type="button" onClick={()=>setF(x=>({...x,pestLevels:{...x.pestLevels,[p]:on?"":l}}))} style={{...EC.chip(on,"#2563eb"),margin:0,padding:"4px 9px",fontSize:13}}>{l}</button>; })}
+            <button type="button" onClick={()=>{ if(p===f.customPest) set("customPest",""); else tg(p); }} title="הסר" style={{border:"none",background:"none",color:"#94a3b8",fontSize:16,cursor:"pointer",padding:"0 2px"}}>✕</button>
+          </div>
+          <div style={{marginTop:4}}><span style={{fontSize:11.5,color:"#166534",marginLeft:4}}>🔎 ראיתי:</span>{monitorSigns(p).map(t=>{ const on=sel.includes(t); return <button key={t} type="button" onClick={()=>mon(p,t)} style={{...EC.chip(on),padding:"3px 9px",fontSize:12.5,margin:"3px 0 0 4px"}}>{t}</button>; })}</div>
+        </div>; })}
+        {foodOn&&<div style={{marginBottom:6}}><label style={EC.lb}>🌾 איזה חרקי מזון?</label>{FOOD_PESTS.map(x=><button key={x} type="button" onClick={()=>set("pest",f.pest.includes(x)?f.pest.filter(y=>y!==x):[...f.pest,x])} style={EC.chip(f.pest.includes(x))}>{x}</button>)}</div>}
+        <button type="button" onClick={()=>setPkOpen(o=>!o)} style={EC.add}>{pkOpen?"סגור ▲":"+ מזיק"}</button>
+        {pkOpen&&<div style={{border:"1px solid #bfdbfe",borderRadius:10,padding:"6px 8px",margin:"2px 0 6px",background:"#f8fbff"}}>
+          <label style={{...EC.lb,marginTop:0}}>הנפוצים</label><div>{common.map(x=><button key={x} type="button" onClick={()=>tg(x)} style={EC.chip(f.pest.includes(x))}>{f.pest.includes(x)?"✓ ":""}{x}</button>)}</div>
+          <label style={EC.lb}>פחות נפוצים</label><div>{rare.map(x=><button key={x} type="button" onClick={()=>tg(x)} style={EC.chip(f.pest.includes(x)||(x==="חרקי מזון"&&foodOn))}>{f.pest.includes(x)?"✓ ":""}{x}</button>)}</div>
+          <input value={f.customPest||""} onChange={e=>set("customPest",e.target.value)} placeholder="מזיק אחר (הקלד)…" style={{...EC.inp,marginTop:2}}/>
+        </div>}
+        {allPests.length>0&&<input value={f.monitorNote||""} onChange={e=>set("monitorNote",e.target.value)} placeholder="ממצא נוסף (חופשי)…" style={{...EC.inp,marginTop:2,fontSize:14}}/>}
+      </div>; },
+    pay:()=>{ const st=f.paymentStatus; const setSt=k=>setF(x=>({...x,paymentStatus:k,paymentDone:k==="paid",paymentAmount:k==="paid"&&!x.paymentAmount?x.agreedPrice:x.paymentAmount,paymentDebt:k==="debt"&&!x.paymentDebt?x.agreedPrice:x.paymentDebt}));
+      const setPrice=v=>setF(x=>({...x,agreedPrice:v,paymentAmount:x.paymentStatus==="paid"&&(String(x.paymentAmount)===String(x.agreedPrice)||!x.paymentAmount)?v:x.paymentAmount,paymentDebt:x.paymentStatus==="debt"&&(String(x.paymentDebt)===String(x.agreedPrice)||!x.paymentDebt)?v:x.paymentDebt}));
+      const custom=!!f.paymentMethod&&!PAY_METHODS.includes(f.paymentMethod);
+      return <div>
+        <ECG cols="1 1.6"><ECF label="מחיר שסוכם ₪" req value={f.agreedPrice} onChange={setPrice} im="decimal" ph={prefillAppt?.price?String(prefillAppt.price):"₪"}/>
+          <div><label style={EC.lb}>מצב</label><div style={EC.seg}>{[["paid","שולם"],["debt","חוב"],["office","משרד"]].map(([k,l])=><button key={k} type="button" onClick={()=>setSt(k)} style={EC.segB(st===k)}>{l}</button>)}</div></div></ECG>
+        {st==="paid"&&<><label style={EC.lb}>איך שולם *</label><div>{[...PAY_METHODS,"אחר"].map(m=>{ const on=m==="אחר"?custom||f.paymentMethod==="אחר":f.paymentMethod===m; return <button key={m} type="button" onClick={()=>set("paymentMethod",on?"":m)} style={EC.chip(on)}>{m}</button>; })}</div>
+          {custom||f.paymentMethod==="אחר"?<ECF label="צורת תשלום" value={f.paymentMethod==="אחר"?"":f.paymentMethod} onChange={v=>set("paymentMethod",v||"אחר")} ph="צ׳ק דחוי, שני תשלומים…"/>:null}
+          <ECG><ECF label="התקבל בפועל ₪" value={f.paymentAmount} onChange={v=>set("paymentAmount",v)} im="decimal"/><ECF label="הערה (פנימי)" value={f.paymentNote} onChange={v=>set("paymentNote",v)} ph="ביט + מזומן…"/></ECG>
+          {f.agreedPrice&&f.paymentAmount&&parseFloat(f.paymentAmount)<parseFloat(f.agreedPrice)&&<div style={{fontSize:12.5,color:"#991b1b",fontWeight:700,marginTop:4}}>יתרה ₪{parseFloat(f.agreedPrice)-parseFloat(f.paymentAmount)} — תירשם כחוב</div>}</>}
+        {st==="debt"&&<ECG><ECF label="סכום החוב ₪" value={f.paymentDebt} onChange={v=>set("paymentDebt",v)} im="decimal"/><ECF label="הערה לפקידה" value={f.paymentNote} onChange={v=>set("paymentNote",v)} ph="ישלם בהעברה…"/></ECG>}
+        {st==="office"&&<ECF label="הערה לפקידה" value={f.paymentNote} onChange={v=>set("paymentNote",v)} ph="חשבונית לחברת הניהול…"/>}
+      </div>; },
+  };
+  CARD_BODY.reentry=()=>{ const all0=REENTRY_GROUPS.every(g=>f.reentry[g.k]==="0"); const short={adults:"מבוגרים",babies:"תינוקות / הריון",animals:"בעלי חיים"};
+    return <div>
+      <button type="button" onClick={()=>{ if(!all0&&Object.keys(reMin.min).some(k=>reMin.min[k]>0)){ showToast("🏷️ לפי התווית צריך לצאת — אי אפשר לסמן \"אין צורך לצאת\""); return; } REENTRY_GROUPS.forEach(g=>setReentry(g.k,all0?"":"0")); }} style={EC.chip(all0)}>{all0?"✓ ":""}אין צורך לצאת</button>
+      {!all0&&<ECG cols="1 1 1">{REENTRY_GROUPS.map(g=>{ const v=f.reentry[g.k]||""; const other=v!==""&&!REENTRY_OPTS.includes(v); return <div key={g.k} style={{minWidth:0}}><label style={EC.lb}>{short[g.k]||g.l}</label>
+        {(other||v==="__o")?<input autoFocus={v==="__o"} value={v==="__o"?"":v} onChange={e=>setReentry(g.k,e.target.value||"__o")} placeholder="אחר" style={{...EC.inp,padding:"6px 7px",fontSize:13.5}}/>
+        :<select value={v} onChange={e=>setReentry(g.k,e.target.value)} style={{...EC.inp,padding:"6px 5px",fontSize:13.5,fontWeight:v?700:400,borderColor:v?"#2563eb":"#cbd5e1"}}><option value="">לא צוין</option>{REENTRY_OPTS.map(o=><option key={o} value={o} disabled={reMin.min[g.k]!=null&&parseFloat(o)<reMin.min[g.k]}>{hrsLabel(o)}</option>)}<option value="__o">אחר…</option></select>}</div>; })}</ECG>}
+      <ChemLabelBox mats={f.materials.filter(isSprayMat)} list={chemRe}/>
+    </div>; };
+  const CARD_NOHEAD=["client","place","service","pay"];
   const cardOf=id=>!cardsOn?null:{order:CARD_ORD[id]||12,group:CARD_GRP[id],pos:id==="pay"?"only":(id==="client"||id==="service")?"first":id==="place"?"last":"mid",
-    fold:CARD_FOLD.includes(id),folded:!unfold[id],onFold:()=>setUnfold(u=>({...u,[id]:!u[id]}))};
+    fold:CARD_FOLD.includes(id),folded:!unfold[id],onFold:()=>setUnfold(u=>({...u,[id]:!u[id]})),body:CARD_BODY[id],noHead:CARD_NOHEAD.includes(id)};
   const sec=(id,icon,title,summary,state,children)=>cardsOn&&CARD_MORE.includes(id)&&!moreOpen?null:<ExecSec key={id} card={cardOf(id)} flat={lm==="flat"} id={id} icon={icon} title={title} summary={summary} state={state} open={openSec===id} onToggle={()=>setOpenSec(o=>o===id?null:id)} onNext={()=>goNext(id)}>{children}</ExecSec>;
   const placeSum=placeToScope(f.place,f.unit).join(" · ");
   const reSum=REENTRY_GROUPS.filter(g=>f.reentry[g.k]).map(g=>g.l.split(" ")[0]+" "+hrsLabel(f.reentry[g.k])).join(" · ");
@@ -4493,7 +4594,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
     </div>)}
     {(f.exterminate||f.materials.length>0)&&sec("chem","🧪","חומרי הדברה",f.materials.map(m=>m.name).join(", ")||(f.devices.length?"ללא חומר — מוצרי הדברה בלבד":""),missingBatch.length?"req":(f.materials.length?"ok":(f.devices.length||!f.exterminate?"opt":"req")),<>
     <div style={{marginBottom:14}}>
-      <ChemPicker selected={f.materials} onChange={v=>set("materials",v)} placeFeats={(f.place||{}).extras||[]} placeType={(f.place||{}).type||""} treatMethod={TREAT_METHOD} memory={chemMem} mine={[...new Set([...kit.map(k=>k.name),...myChemicals(execLogs, f.workerName)])]} pests={allPests}/>
+      <ChemPicker startClosed={cardsOn} selected={f.materials} onChange={v=>set("materials",v)} placeFeats={(f.place||{}).extras||[]} placeType={(f.place||{}).type||""} treatMethod={TREAT_METHOD} memory={chemMem} mine={[...new Set([...kit.map(k=>k.name),...myChemicals(execLogs, f.workerName)])]} pests={allPests}/>
     </div>
 
     </>)}
@@ -15649,7 +15750,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "315";
+const APP_BUILD = "316";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
