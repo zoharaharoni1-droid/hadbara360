@@ -3066,6 +3066,34 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
         const areas=areasForMat(m.method,placeFeats);
         const extra=(m.areas||[]).filter(a=>!areas.includes(a));
         const isOpen=openMat===m.name;
+        const rodBox=()=>{ const setN=(field,nv)=>{ const o={...m,[field]:String(Math.max(0,nv))}; if(o[field]==="0") o[field]="";
+              o.stations=String(RODENT_SPOTS.reduce((t,[k])=>t+(parseInt(o[k])||0),0)||"");
+              // אזורי יישום — מסמנים לבד בורות ביוב / מחילות
+              const auto=new Set(o.autoAreas||[]); let areas=[...(o.areas||[])];
+              RODENT_SPOTS.forEach(([k,,,area])=>{ if(!area) return; const on=(parseInt(o[k])||0)>0; if(on&&!areas.includes(area)){ areas.push(area); auto.add(area); } if(!on&&auto.has(area)){ areas=areas.filter(x=>x!==area); auto.delete(area); } });
+              o.areas=areas; o.autoAreas=[...auto]; onChange(selected.map(x=>x.name===m.name?o:x)); };
+            const cnt=(field,label,hint)=>{ const v=parseInt(m[field])||0;
+              return <div key={field} style={{display:"flex",alignItems:"center",gap:8,padding:"6px 0",borderTop:"1px solid #dbeafe"}}>
+                <span style={{flex:"1 1 auto",minWidth:0,fontSize:14,fontWeight:700,color:v?"#1e40af":"#475569"}}>{label}{hint&&<span style={{display:"block",fontSize:11,fontWeight:400,color:"#64748b"}}>{hint}</span>}</span>
+                <span style={{display:"flex",alignItems:"center",gap:4,flexShrink:0}}><button type="button" onClick={()=>setN(field,v-1)} style={{width:36,height:36,borderRadius:8,border:"1px solid #bfdbfe",background:"#fff",fontSize:18,cursor:"pointer"}}>−</button>
+                <input type="number" inputMode="numeric" value={m[field]||""} placeholder="0" onChange={e=>setN(field,parseInt(e.target.value)||0)} style={{width:54,padding:"7px",borderRadius:8,border:"1px solid #bfdbfe",fontSize:16,textAlign:"center",fontWeight:700}}/>
+                <button type="button" onClick={()=>setN(field,v+1)} style={{width:36,height:36,borderRadius:8,border:"1px solid #bfdbfe",background:"#fff",fontSize:18,cursor:"pointer"}}>+</button></span>
+              </div>; };
+            const legacyOnly=!RODENT_SPOTS.some(([k])=>m[k])&&m.stations;
+            const hints={stationsNew:"מוצר — נכנס לבד ל\"מוצרי הדברה\" כתיבת האכלה כולל רעלים",stationsRefill:"תיבות שכבר היו במקום — רק מילוי רעל",sewers:"מסמן לבד גם באזורי היישום",burrows:"מסמן לבד גם באזורי היישום",otherQty:""};
+            const empty=!RODENT_SPOTS.some(([k])=>parseInt(m[k])>0)&&!m.stations;
+            return <div style={{background:empty?"#fff7ed":"#eff6ff",border:(empty?"2px solid #fb923c":"1px solid #bfdbfe"),borderRadius:10,padding:"8px 10px",margin:"8px 0"}}>
+              <div style={{fontSize:14,fontWeight:800,color:empty?"#9a3412":"#1e3a8a",marginBottom:2}}>🪤 תיבות ורעל — איפה הנחתי? {empty?<span style={{fontSize:12,fontWeight:700}}>· עוד לא מולא</span>:<span style={{fontSize:12,fontWeight:400}}>(אפשר כמה ביחד)</span>}</div>
+              {stLk&&(()=>{ const r=stLk.refill.length, nw=stLk.newBait.length; const ok=(parseInt(m.stationsRefill)||0)===r&&(parseInt(m.stationsNew)||0)===nw;
+                return <div style={{background:"#f5f3ff",border:"1px solid #c4b5fd",borderRadius:8,padding:"6px 8px",margin:"4px 0 6px",fontSize:12.5,color:"#4c1d95"}}>
+                  🔗 לפי התחנות בתיק ההדברה: {r?"מילוי ב־"+r+" ("+stLk.refill.join(", ")+")":"אף תיבה לא סומנה \"הוחלף פיתיון\""}{nw?" · חדשות: "+nw+" ("+stLk.newBait.join(", ")+")":""}
+                  {!ok&&<button type="button" onClick={()=>onChange(selected.map(x=>x.name===m.name?{...x,stationsRefill:r?String(r):"",stationsNew:nw?String(nw):""}:x))} style={{marginRight:6,border:"none",background:"#6d28d9",color:"#fff",borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>עדכן לפי התחנות</button>}
+                  {ok&&(r||nw)?<span style={{marginRight:6,color:"#166534",fontWeight:700}}>✓ מקושר</span>:null}
+                  <span style={{display:"block",fontSize:11,color:"#6b7280"}}>מסמנים "הוחלף פיתיון" בכל תיבה ב"בדיקת תחנות ומלכודות".</span></div>; })()}
+              {RODENT_SPOTS.map(([k,l])=>cnt(k,l,hints[k]))}
+              {(parseInt(m.otherQty)||0)>0&&<input value={m.otherPlace||""} onChange={e=>onChange(selected.map(x=>x.name===m.name?{...x,otherPlace:e.target.value}:x))} placeholder="איפה? למשל: חללי קירות, גג, מרזבים" style={{width:"100%",marginTop:4,padding:"8px 10px",borderRadius:8,border:"1px solid #bfdbfe",fontSize:14,fontFamily:"inherit",boxSizing:"border-box"}}/>}
+              {legacyOnly&&<div style={{fontSize:12,color:"#64748b"}}>ביומן הביצוע הקודם נרשמו {m.stations} תחנות</div>}
+            </div>; };
         const needDose=m.method!=="ג'ל"&&m.method!=="תחנת האכלה"&&!String(m.dose||"").trim(); const needBatch=!String(m.batch||"").trim();
         if(!isOpen) return <div key={m.name+i} style={{background:"#f8fafc",borderRadius:12,padding:"10px 12px",border:"1px solid "+(needDose||needBatch?"#fca5a5":CLR.border)}}><div style={{display:"flex",alignItems:"center",gap:10}}>
           <button type="button" onClick={()=>setOpenMat(m.name)} style={{flex:1,minWidth:0,background:"none",border:"none",textAlign:"right",cursor:"pointer",fontFamily:"inherit",padding:0}}>
@@ -3075,6 +3103,7 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
           <button type="button" onClick={()=>setOpenMat(m.name)} style={{border:"1px solid #bfdbfe",background:"#fff",color:"#2563eb",borderRadius:8,padding:"6px 10px",fontSize:13,fontWeight:700,cursor:"pointer",flexShrink:0}}>ערוך</button>
           <button type="button" onClick={()=>onChange(selected.filter((_,j)=>j!==i))} title="הסר חומר" style={{background:"none",border:"none",color:CLR.danger,cursor:"pointer",fontSize:17,flexShrink:0,padding:"0 2px"}}>✕</button>
         </div>
+        {rodentSpotsOn(m)&&rodBox()}
         {/* אזורי יישום — תמיד פתוחים: מוסיפים / מורידים בלי להיכנס ל"ערוך" */}
         <div style={{padding:"8px 4px 2px"}}><div style={{fontSize:12,color:CLR.muted,fontWeight:700,marginBottom:4}}>📍 איפה — {m.name}</div>
           <AreaGroups m={m} placeType={placeType} feats={placeFeats} onToggle={a=>toggleArea(m,a)}/></div>
@@ -3108,33 +3137,7 @@ function ChemPicker({selected,onChange,treatMethod={},memory={},mine=[],pests=[]
               </select>
             </div>
           </div>
-          {rodentSpotsOn(m)&&(()=>{ const setN=(field,nv)=>{ const o={...m,[field]:String(Math.max(0,nv))}; if(o[field]==="0") o[field]="";
-              o.stations=String(RODENT_SPOTS.reduce((t,[k])=>t+(parseInt(o[k])||0),0)||"");
-              // אזורי יישום — מסמנים לבד בורות ביוב / מחילות
-              const auto=new Set(o.autoAreas||[]); let areas=[...(o.areas||[])];
-              RODENT_SPOTS.forEach(([k,,,area])=>{ if(!area) return; const on=(parseInt(o[k])||0)>0; if(on&&!areas.includes(area)){ areas.push(area); auto.add(area); } if(!on&&auto.has(area)){ areas=areas.filter(x=>x!==area); auto.delete(area); } });
-              o.areas=areas; o.autoAreas=[...auto]; onChange(selected.map(x=>x.name===m.name?o:x)); };
-            const cnt=(field,label,hint)=>{ const v=parseInt(m[field])||0;
-              return <div key={field} style={{display:"flex",alignItems:"center",gap:8,padding:"6px 0",borderTop:"1px solid #dbeafe"}}>
-                <span style={{flex:"1 1 auto",minWidth:0,fontSize:14,fontWeight:700,color:v?"#1e40af":"#475569"}}>{label}{hint&&<span style={{display:"block",fontSize:11,fontWeight:400,color:"#64748b"}}>{hint}</span>}</span>
-                <span style={{display:"flex",alignItems:"center",gap:4,flexShrink:0}}><button type="button" onClick={()=>setN(field,v-1)} style={{width:36,height:36,borderRadius:8,border:"1px solid #bfdbfe",background:"#fff",fontSize:18,cursor:"pointer"}}>−</button>
-                <input type="number" inputMode="numeric" value={m[field]||""} placeholder="0" onChange={e=>setN(field,parseInt(e.target.value)||0)} style={{width:54,padding:"7px",borderRadius:8,border:"1px solid #bfdbfe",fontSize:16,textAlign:"center",fontWeight:700}}/>
-                <button type="button" onClick={()=>setN(field,v+1)} style={{width:36,height:36,borderRadius:8,border:"1px solid #bfdbfe",background:"#fff",fontSize:18,cursor:"pointer"}}>+</button></span>
-              </div>; };
-            const legacyOnly=!RODENT_SPOTS.some(([k])=>m[k])&&m.stations;
-            const hints={stationsNew:"מוצר — נכנס לבד ל\"מוצרי הדברה\" כתיבת האכלה כולל רעלים",stationsRefill:"תיבות שכבר היו במקום — רק מילוי רעל",sewers:"מסמן לבד גם באזורי היישום",burrows:"מסמן לבד גם באזורי היישום",otherQty:""};
-            return <div style={{background:"#eff6ff",border:"1px solid #bfdbfe",borderRadius:10,padding:"8px 10px",marginBottom:8}}>
-              <div style={{fontSize:13,fontWeight:800,color:"#1e3a8a",marginBottom:2}}>🪤 איפה הנחתי את הרעל? (אפשר כמה ביחד)</div>
-              {stLk&&(()=>{ const r=stLk.refill.length, nw=stLk.newBait.length; const ok=(parseInt(m.stationsRefill)||0)===r&&(parseInt(m.stationsNew)||0)===nw;
-                return <div style={{background:"#f5f3ff",border:"1px solid #c4b5fd",borderRadius:8,padding:"6px 8px",margin:"4px 0 6px",fontSize:12.5,color:"#4c1d95"}}>
-                  🔗 לפי התחנות בתיק ההדברה: {r?"מילוי ב־"+r+" ("+stLk.refill.join(", ")+")":"אף תיבה לא סומנה \"הוחלף פיתיון\""}{nw?" · חדשות: "+nw+" ("+stLk.newBait.join(", ")+")":""}
-                  {!ok&&<button type="button" onClick={()=>onChange(selected.map(x=>x.name===m.name?{...x,stationsRefill:r?String(r):"",stationsNew:nw?String(nw):""}:x))} style={{marginRight:6,border:"none",background:"#6d28d9",color:"#fff",borderRadius:6,padding:"3px 8px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>עדכן לפי התחנות</button>}
-                  {ok&&(r||nw)?<span style={{marginRight:6,color:"#166534",fontWeight:700}}>✓ מקושר</span>:null}
-                  <span style={{display:"block",fontSize:11,color:"#6b7280"}}>מסמנים "הוחלף פיתיון" בכל תיבה ב"בדיקת תחנות ומלכודות".</span></div>; })()}
-              {RODENT_SPOTS.map(([k,l])=>cnt(k,l,hints[k]))}
-              {(parseInt(m.otherQty)||0)>0&&<input value={m.otherPlace||""} onChange={e=>onChange(selected.map(x=>x.name===m.name?{...x,otherPlace:e.target.value}:x))} placeholder="איפה? למשל: חללי קירות, גג, מרזבים" style={{width:"100%",marginTop:4,padding:"8px 10px",borderRadius:8,border:"1px solid #bfdbfe",fontSize:14,fontFamily:"inherit",boxSizing:"border-box"}}/>}
-              {legacyOnly&&<div style={{fontSize:12,color:"#64748b"}}>ביומן הביצוע הקודם נרשמו {m.stations} תחנות</div>}
-            </div>; })()}
+          {rodentSpotsOn(m)&&rodBox()}
           <div style={{fontSize:13,color:CLR.muted,marginBottom:6,fontWeight:600}}>אזורי יישום</div>
           <AreaGroups m={m} placeType={placeType} feats={placeFeats} onToggle={a=>toggleArea(m,a)}/>
           <button type="button" onClick={()=>setOpenMat(null)} style={{width:"100%",marginTop:10,padding:"9px",borderRadius:10,border:"1px solid #bfdbfe",background:"#fff",color:"#2563eb",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>✓ סגור חומר</button>
@@ -4404,9 +4407,9 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
       const setA=(k,val)=>setF(p=>{ const c=k==="city"?val:sp.city, st=k==="street"?val:sp.street; return {...p,addrCity:c,addrStreet:st,address:[st,c].map(x=>String(x||"").trim()).filter(Boolean).join(", ")}; });
       const u=unitParse(f.unit); const setU=(k,v)=>{ v=String(v).replace(/^\s*(קומה|קומת|דירה)\s*/,""); setF(x=>({...x,unit:unitJoin({...unitParse(x.unit),[k]:v.trim()==="קרקע"&&k==="floor"?"קרקע":v})})); };
       return <div>
-        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}><div style={{...EC.seg,flex:1}}>{[["private","פרטי"],["biz","עסק"]].map(([k,l])=><button key={k} type="button" onClick={()=>idUpd({kind:k})} style={EC.segB((biz?"biz":"private")===k)}>{l}</button>)}</div>
+        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}><div style={{...EC.seg,flex:1}}>{[["private","👤 פרטי"],["biz","🏢 עסק / ועד בית"]].map(([k,l])=><button key={k} type="button" onClick={()=>idUpd({kind:k})} style={EC.segB((biz?"biz":"private")===k)}>{l}</button>)}</div>
           {linked&&<span style={{fontSize:12,color:"#166534",whiteSpace:"nowrap"}}>לקוח קיים ✓ <button type="button" onClick={()=>set("customerId",null)} style={{border:"none",background:"none",color:"#b91c1c",fontSize:12,cursor:"pointer",padding:0,fontFamily:"inherit"}}>נתק</button></span>}</div>
-        {biz?<><ECG><ECF label="שם העסק" req value={place} onChange={v=>idUpd({place:v})} ph="למשל: פיצריית יוסי"/><ECF label="איש קשר" value={person} onChange={v=>idUpd({name:v})}/></ECG>
+        {biz?<><ECG><ECF label="שם העסק / הוועד" req value={place} onChange={v=>idUpd({place:v})} ph="פיצריית יוסי / ועד בית הרצל 12"/><ECF label="איש קשר" value={person} onChange={v=>idUpd({name:v})}/></ECG>
           <ECG><ECF label="שם במסמכים" value={doc} onChange={v=>idUpd({doc:v})} ph={place||"כמו שם העסק"}/><ECF label="ח.פ. / ע.מ" value={f.taxId} onChange={v=>idUpd({taxId:v})} im="numeric"/></ECG></>
           :<ECF label="שם" req value={person} onChange={v=>idUpd({name:v})}/>}
         {sug.length>0&&<div style={{marginTop:4}}>{sug.map(c=><button key={c.id} type="button" onClick={()=>{ pickCust(c); showToast("✓ נבחר לקוח קיים — הפרטים מולאו"); }} style={EC.chip(false)}>👤 {custDocName(c)||c.name}{c.address?" · "+String(c.address).split(",")[0]:""}</button>)}</div>}
@@ -4442,9 +4445,9 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
       const mon=(p,t)=>setF(x=>{ const cur=(x.monitor||{})[p]||[]; const on=cur.includes(t); let nv=on?cur.filter(y=>y!==t):(t===MON_NONE?[MON_NONE]:[...cur.filter(y=>y!==MON_NONE),t]); return {...x,monitor:{...(x.monitor||{}),[p]:nv}}; });
       const common=PEST_TYPES_LOG.slice(0,8), rare=PEST_TYPES_LOG.slice(8);
       return <div>
-        {allPests.map(p=>{ const lv=levelPests.includes(p); const sel=(f.monitor||{})[p]||[]; return <div key={p} style={{border:"1px solid "+(lv&&!f.pestLevels[p]?"#fca5a5":"#e2e8f0"),borderRadius:10,padding:"6px 8px",marginBottom:6}}>
+        {allPests.map(p=>{ const lv=levelPests.includes(p); const sel=(f.monitor||{})[p]||[]; return <div key={p} style={{border:"2px solid "+(lv&&!f.pestLevels[p]?"#f87171":"#16a34a"),background:"#f0fdf4",borderRadius:10,padding:"6px 8px",marginBottom:6}}>
           <div style={{display:"flex",alignItems:"center",gap:4,flexWrap:"wrap"}}>
-            <b style={{flex:"1 1 90px",fontSize:14.5}}>{p}</b>
+            <b style={{flex:"1 1 90px",fontSize:15,color:"#14532d"}}>✓ {p}</b>
             {lv&&PEST_LEVELS.map(l=>{ const on=f.pestLevels[p]===l; return <button key={l} type="button" onClick={()=>setF(x=>({...x,pestLevels:{...x.pestLevels,[p]:on?"":l}}))} style={{...EC.chip(on,"#2563eb"),margin:0,padding:"4px 9px",fontSize:13}}>{l}</button>; })}
             <button type="button" onClick={()=>{ if(p===f.customPest) set("customPest",""); else tg(p); }} title="הסר" style={{border:"none",background:"none",color:"#94a3b8",fontSize:16,cursor:"pointer",padding:"0 2px"}}>✕</button>
           </div>
@@ -15753,7 +15756,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "318";
+const APP_BUILD = "319";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
