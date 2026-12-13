@@ -15753,7 +15753,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "317";
+const APP_BUILD = "318";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15868,6 +15868,7 @@ function App(){
   const [customers,setCustomersRaw]=useLS("customers", []);
   // 🕘 היסטוריית שינויים בכל כרטיס לקוח — כל שמירה נרשמת (מה היה ← מה נהיה)
   const setCustomers=React.useCallback(v=>setCustomersRaw(prev=>addCustHist(prev,typeof v==="function"?v(prev):v)),[]);
+   React.useEffect(()=>{ window.__h360ApptPatch=(id,patch)=>{ if(id==null||!patch) return; setAppointments(as=>as.map(a=>String(a.id)===String(id)?{...a,...patch,updatedAt:new Date().toISOString()}:a)); }; },[]); // תיקון נקודתי של תור (תמיכה)
    React.useEffect(()=>{ window.__h360CustPatch=(id,patch)=>{ if(id==null||!patch) return; setCustomers(cs=>cs.map(c=>String(c.id)===String(id)?{...c,...patch,updatedAt:new Date().toISOString()}:c)); }; window.__h360Customers=customers; },[customers]);
   // שמות שכבר קיימים אצל לקוחות → המילוי החכם יזהה אותם בעתיד גם בלי "שם:" לפני
   React.useEffect(()=>{ try{ const L=new Set(); const bad=new Set(WA_CITIES);
