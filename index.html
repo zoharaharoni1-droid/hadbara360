@@ -6469,7 +6469,10 @@ function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onC
   const ta=React.useRef(null); React.useEffect(()=>{ setTimeout(()=>{ try{ ta.current&&ta.current.focus(); }catch(e){} },150); },[]);
   const r=React.useMemo(()=>txt.trim()?waParse(txt,cityNames):null,[txt,cityNames.length]);
   const known=React.useMemo(()=>{ if(!r) return null; const byPh=r.phone?custFindByPhone(customers,r.phone):null; if(byPh) return byPh;
-    const k=elNorm(r.name||""); return k.length>=3?(customers||[]).find(c=>!c.deleted&&elNorm(custDocName(c))===k)||null:null; },[r&&r.phone,r&&r.name,customers.length]);
+    // בלי טלפון — לא מחברים לפי שם פרטי בלבד (מאות לקוחות עם אותו שם). רק שם מלא (2 מילים+) שייך ללקוח אחד בדיוק, או שם + אותה כתובת
+    const k=elNorm(r.name||""); if(k.length<3) return null; const same=(customers||[]).filter(c=>!c.deleted&&elNorm(custDocName(c))===k);
+    const st=elNorm([r.street,r.buildingNum].filter(Boolean).join(" ")); const byAddr=st?same.filter(c=>elNorm(c.address||"").includes(st)):[];
+    if(byAddr.length===1) return byAddr[0]; return String(r.name||"").trim().split(/\s+/).length>=2&&same.length===1?same[0]:null; },[r&&r.phone,r&&r.name,r&&r.street,customers.length]);
   const fld={width:"100%",padding:"9px 10px",borderRadius:8,border:"1px solid #d1d5db",fontSize:15,boxSizing:"border-box",background:"#fff",fontFamily:"inherit"};
   const lbl={fontSize:13,color:CLR.muted,display:"block",marginBottom:4,fontWeight:500};
   const add=t=>setTxt(x=>(x?x.replace(/\s+$/,"")+" ":"")+t);
@@ -15750,7 +15753,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "316";
+const APP_BUILD = "317";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
