@@ -2462,6 +2462,8 @@ async function logInvIssue(spec,finance,extra={}){ const type=spec.type, T=DOC_T
   let rec=logInvRec(sp,finance,extra);
   if(T.receipt&&type!=="קבלה"&&Math.abs((parseFloat(sp.payAmount)||0)-rec.total)>1&&!confirm(`סכום התשלום (${money(parseFloat(sp.payAmount)||0)}) שונה מסכום החשבונית (${money(rec.total)}). להמשיך?`)) return null;
   if(rec.needsAllocation&&!confirm("העסקה מעל "+ALLOCATION_THRESHOLD.toLocaleString()+" ₪ ללקוח עסקי ודורשת מספר הקצאה.\nלהפיק בלי מספר הקצאה בינתיים?")) return null;
+  const openInv=(finance||[]).filter(f=>isDocRec(f)&&!f.deleted&&["חשבונית מס","חשבון עסקה"].includes(docTypeOf(f))&&f.status!=="שולם"&&!f.creditedBy&&((sp.custId!=null&&String(f.customerId)===String(sp.custId))||String(f.customer||"").trim()===String(sp.name||"").trim()));
+  if(type!=="קבלה"&&openInv.length&&!confirm("⚠️ ל"+(sp.name||"")+" כבר יש חשבונית פתוחה שעוד לא שולמה:\n"+openInv.slice(0,3).map(f=>"• "+docTypeOf(f)+" "+(f.invoiceNum||"")+" ("+fmtDate(f.date)+") — "+money(docTotalOf(f))).join("\n")+"\n\nאם התשלום הוא עליה — לא מפיקים חשבונית חדשה, אלא קבלה עליה (במסך 🧾 חשבוניות: \"✓ שולם → קבלה\").\n\nזו עבודה חדשה ולהפיק בכל זאת?")) return null;
   const sumTxt=money(type==="קבלה"?(parseFloat(sp.payAmount)||0):rec.total);
   if(docSet().official&&T.accounting){
     if(!navigator.onLine){ alert("אין רשת — יומן הביצוע נשמר, החשבונית לא הופקה. מסמך רשמי מקבל מספר מהשרת. כשתחזור רשת: לחץ 🧾 חשבונית."); return null; }
@@ -10687,6 +10689,18 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
   const [itemPick,setItemPick]=useState(null); // אינדקס שורה שפתוח בה בורר פריטים
   const official=!!docSet().official; const [saving,setSaving]=useState(false); const [sendRec,setSendRec]=useState(null); const [einvLocal,setEinvLocal]=useState(""); const [extRef,setExtRef]=useState("");
   const refDoc=P.refDocId!=null?(finance||[]).find(f=>String(f.id)===String(P.refDocId)):null;
+  // 🔗 חשבוניות פתוחות (לא שולמו, לא זוכו) של אותו לקוח — כדי לא להוציא חשבונית כפולה, ולקשר קבלה לחשבונית שהיא משלמת
+  const [linkId,setLinkId]=useState(""); const [linkOff,setLinkOff]=useState(false);
+  const openInv=React.useMemo(()=>{ if(P.refund||P.refDocId||P.debtId!=null) return []; const nm=String(cx.name||custQ||"").trim(); if(!custId&&nm.length<2) return [];
+    return (finance||[]).filter(f=>isDocRec(f)&&!f.deleted&&["חשבונית מס","חשבון עסקה"].includes(docTypeOf(f))&&f.status!=="שולם"&&!f.creditedBy&&((custId&&String(f.customerId)===String(custId))||(nm&&String(f.customer||"").trim()===nm)))
+      .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))); },[finance,custId,cx.name,custQ]);
+  const linkDoc=linkId?openInv.find(f=>String(f.id)===String(linkId))||null:null;
+  const invLbl=f=>docTypeOf(f)+" "+String(f.invoiceNum||"").replace(/^[^-]+-/,"")+" · "+fmtDate(f.date)+" · "+money(docTotalOf(f));
+  React.useEffect(()=>{ if(type==="קבלה"&&!linkId&&!linkOff&&!extRef.trim()){ const inv=openInv.find(f=>docTypeOf(f)==="חשבונית מס"); if(inv) setLinkId(String(inv.id)); }
+    if(type!=="קבלה"&&linkDoc&&docTypeOf(linkDoc)==="חשבונית מס") setLinkId(""); },[type,openInv.length]);
+  const payFor=f=>{ const amt=String(docTotalOf(f)); setLinkId(String(f.id)); setLinkOff(false);
+    if(docTypeOf(f)==="חשבונית מס") setType("קבלה"); else { setType("חשבונית מס/קבלה"); setLines((f.lines&&f.lines.length?f.lines:[{desc:"",qty:"1",unit:"יח׳",price:amt}]).map(l=>({...l}))); setInclVat(f.inclVat!=null?f.inclVat:true); }
+    if(!payments.length||!payments.some(x=>parseFloat(x.amount))) setPayments([{method:"מזומן",amount:amt,date:todayStr(),details:{}}]); };
   const firstCx=React.useRef(true);
   React.useEffect(()=>{ const first=firstCx.current; firstCx.current=false;
     if(first&&P.fromLog){ const c=cust||{}; setCustQ(P.custName||c.name||""); setCx(x=>({...x,name:P.custName||c.name||"",taxId:P.taxId||c.taxId||"",address:P.address||c.address||"",phone:P.phone||c.phone||"",email:P.email||c.email||"",contactName:P.contactName!=null?P.contactName:(c.contactName||"")})); return; }
@@ -10732,7 +10746,7 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
       status:P.refund?"החזר":T.receipt?"שולם":type==="חשבונית זיכוי"?"זיכוי":"ממתין",
       allocationNum:allocationNum.trim(), needsAllocation:alloc,
       apptId:apptId?(isNaN(+apptId)?apptId:+apptId):null, execLogId:P.execLogId||null, execDocNum:P.execDocNum||"", ...(P.debtId!=null?{debtId:P.debtId}:{}),
-      refDocId:P.refDocId||null, refText:P.refText||(extRef.trim()?"חשבונית מס "+extRef.trim():""), execLogIds:P.execLogIds||null,
+      refDocId:P.refDocId||(linkDoc?linkDoc.id:null)||null, refText:P.refText||(linkDoc?docTypeOf(linkDoc)+" "+String(linkDoc.invoiceNum||"").replace(/^[^-]+-/,"")+" מתאריך "+fmtDate(linkDoc.date):(extRef.trim()?"חשבונית מס "+extRef.trim():"")), execLogIds:P.execLogIds||null,
       phone:cx.phone||"", address:(a&&a.address)||cx.address||"", pestType:(lines[0]&&lines[0].desc)||"", workerName:(a&&a.workerName)||"",
       notes, footer, privateNote, createdAt:new Date().toISOString(), createdById:P.createdById!=null?P.createdById:((__h360User||{}).id??null), createdBy:P.createdBy||((__h360User||{}).name||""),
     };
@@ -10850,7 +10864,19 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
           <option value="">—</option>{custAppts.map(a=><option key={a.id} value={a.id}>{fmtDate(a.date)} · {(Array.isArray(a.pests)&&a.pests.length?a.pests.join(", "):a.pestType)||"תור"}{a.address?" · "+a.address:""}</option>)}</select></div>}
     </div>
 
-    {receiptOnly&&!P.refText&&!P.refund&&<div style={{...card,paddingBottom:4}}><Inp label="עבור חשבונית מס מספר (לא חובה — למשל חשבונית שהופקה ב'יש חשבונית')" value={extRef} onChange={setExtRef} placeholder="למשל 80118"/></div>}
+    {!P.refund&&!P.refDocId&&openInv.length>0&&(!receiptOnly?<div style={{background:linkDoc?"#f0fdf4":"#fff7ed",border:"2px solid "+(linkDoc?"#16a34a":"#fb923c"),borderRadius:10,padding:"8px 12px",marginBottom:10}}>
+      {linkDoc?<div style={{fontSize:13.5,color:"#14532d"}}>✓ המסמך הזה סוגר את <b>{invLbl(linkDoc)}</b> — היא תסומן כשולמה. <button type="button" onClick={()=>setLinkId("")} style={{border:"none",background:"none",color:"#b91c1c",cursor:"pointer",fontFamily:"inherit",fontSize:12.5}}>✕ בטל קישור</button></div>
+      :<><b style={{color:"#9a3412",fontSize:14.5}}>⚠️ ל{cx.name||custQ} כבר יש {openInv.length===1?"חשבונית פתוחה שעוד לא שולמה":openInv.length+" חשבוניות פתוחות שעוד לא שולמו"}</b>
+        <div style={{fontSize:13,color:"#7c2d12",margin:"2px 0 6px"}}>אם הכסף שקיבלת הוא על החשבונית הקיימת — לא מוציאים חשבונית חדשה (זו הכנסה כפולה). מפיקים קבלה עליה:</div>
+        <div style={{display:"flex",flexDirection:"column",gap:6}}>{openInv.slice(0,4).map(f=><button key={f.id} type="button" onClick={()=>payFor(f)} style={{textAlign:"right",border:"1.5px solid #0891b2",background:"#fff",color:"#0e7490",borderRadius:9,padding:"8px 10px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>{docTypeOf(f)==="חשבונית מס"?"🧾 קבלה על ":"✓ חשבונית מס/קבלה על "}{invLbl(f)}</button>)}</div>
+        <div style={{fontSize:12,color:"#9a3412",marginTop:6}}>זו עבודה חדשה? אפשר להמשיך כרגיל.</div></>}
+    </div>
+    :<div style={{background:"#ecfeff",border:"1px solid #67e8f9",borderRadius:10,padding:"8px 12px",marginBottom:10}}>
+      <div style={{fontSize:13.5,color:"#155e75"}}>🔗 הקבלה על: {linkDoc?<b>{invLbl(linkDoc)}</b>:<b>לא מקושרת לחשבונית</b>}{linkDoc&&<span style={{fontSize:12}}> — תסומן כשולמה</span>}</div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:6}}>{openInv.filter(f=>docTypeOf(f)==="חשבונית מס"&&String(f.id)!==String(linkId)).slice(0,4).map(f=><button key={f.id} type="button" onClick={()=>{ setLinkId(String(f.id)); setLinkOff(false); }} style={{border:"1px solid #67e8f9",background:"#fff",color:"#0e7490",borderRadius:16,padding:"4px 10px",fontSize:12.5,cursor:"pointer",fontFamily:"inherit"}}>על {invLbl(f)}</button>)}
+        {linkDoc&&<button type="button" onClick={()=>{ setLinkId(""); setLinkOff(true); }} style={{border:"1px solid #fecaca",background:"#fff",color:"#b91c1c",borderRadius:16,padding:"4px 10px",fontSize:12.5,cursor:"pointer",fontFamily:"inherit"}}>✕ בלי קישור</button>}</div>
+    </div>)}
+    {receiptOnly&&!P.refText&&!P.refund&&!linkDoc&&<div style={{...card,paddingBottom:4}}><Inp label="עבור חשבונית מס מספר (לא חובה — למשל חשבונית שהופקה ב'יש חשבונית')" value={extRef} onChange={setExtRef} placeholder="למשל 80118"/></div>}
     {/* ── תאריך ── */}
     <div style={{...card,display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,alignItems:"end"}}>
       <div><Inp label="תאריך המסמך" type="date" value={date} onChange={setDate}/>{lastDate&&<div style={{fontSize:11,color:CLR.muted,marginTop:-8}}>אפשר מ-{fmtDate(lastDate)} עד היום (מספור רציף)</div>}</div>
@@ -15756,7 +15782,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "319";
+const APP_BUILD = "320";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -15871,6 +15897,7 @@ function App(){
   const [customers,setCustomersRaw]=useLS("customers", []);
   // 🕘 היסטוריית שינויים בכל כרטיס לקוח — כל שמירה נרשמת (מה היה ← מה נהיה)
   const setCustomers=React.useCallback(v=>setCustomersRaw(prev=>addCustHist(prev,typeof v==="function"?v(prev):v)),[]);
+   React.useEffect(()=>{ window.__h360FinLinkPatch=(id,patch)=>{ if(id==null||!patch) return; const ok=["paidByDocId","refDocId","status","paidAt"]; const p={}; Object.keys(patch).forEach(k=>{ if(ok.includes(k)) p[k]=patch[k]; }); setFinance(fs=>fs.map(f=>String(f.id)===String(id)?{...f,...p}:f)); }; },[]); // תיקון קישורים בלבד (תמיכה) — לא נוגע בתוכן מסמך
    React.useEffect(()=>{ window.__h360ApptPatch=(id,patch)=>{ if(id==null||!patch) return; setAppointments(as=>as.map(a=>String(a.id)===String(id)?{...a,...patch,updatedAt:new Date().toISOString()}:a)); }; },[]); // תיקון נקודתי של תור (תמיכה)
    React.useEffect(()=>{ window.__h360CustPatch=(id,patch)=>{ if(id==null||!patch) return; setCustomers(cs=>cs.map(c=>String(c.id)===String(id)?{...c,...patch,updatedAt:new Date().toISOString()}:c)); }; window.__h360Customers=customers; },[customers]);
   // שמות שכבר קיימים אצל לקוחות → המילוי החכם יזהה אותם בעתיד גם בלי "שם:" לפני
@@ -15929,6 +15956,9 @@ function App(){
   const [appointments,setAppointments]=useLS("appointments", []);
   window.__h360Appts=appointments;
   const [finance,setFinance]=useLS("finance", []);
+  // 🔗 קבלה שמקושרת לחשבונית (refDocId) סוגרת אותה — מכל מסך שהקבלה נשמרה בו
+  React.useEffect(()=>{ const fs=finance||[]; const fix={}; fs.forEach(r=>{ if(!r||r.deleted||r.refund||r.refDocId==null||!isDocRec(r)||!(DOC_TYPES[docTypeOf(r)]||{}).receipt) return; const t=fs.find(x=>String(x.id)===String(r.refDocId)); if(t&&!t.deleted&&!t.creditedBy&&t.status!=="שולם"&&["חשבונית מס","חשבון עסקה"].includes(docTypeOf(t))) fix[String(t.id)]=r.invoiceNum||""; });
+    if(Object.keys(fix).length) setFinance(fs=>fs.map(x=>fix[String(x.id)]!=null&&x.status!=="שולם"?{...x,status:"שולם",paidAt:new Date().toISOString(),paidByDocId:fix[String(x.id)]||x.paidByDocId}:x)); },[finance]);
   React.useEffect(()=>{ window.__h360SetDocSigned=(id,path)=>setFinance(fs=>fs.map(f=>String(f.id)===String(id)&&!f.signedPath?{...f,signedPath:path,signedAt:new Date().toISOString()}:f)); },[]);
   React.useEffect(()=>{ window.__h360MarkDocOriginal=id=>setFinance(fs=>fs.map(f=>String(f.id)===String(id)&&!f.originalAt?{...f,originalAt:new Date().toISOString()}:f)); },[]);
   // תיקון תורים בלי שם לקוח (נוצרו מכרטיס הלקוח/שכפול) — משלים את השם מכרטיס הלקוח
