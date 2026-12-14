@@ -14918,6 +14918,11 @@ function LeadsPage({leads:leadsAll,reload,customers,setCustomers,goToCustomers})
   const [filter,setFilter]=React.useState("פתוחים");
   const [busy,setBusy]=React.useState(null);
   const [hidden,setHidden]=React.useState(()=>new Set(lsGet("h360_leads_hidden",[]).map(String)));
+  const [openId,setOpenId]=React.useState(null); const [noteTxt,setNoteTxt]=React.useState("");
+  // 📝 יומן מעקב על הליד — נשמר בעמודה notes של הליד (שורה לכל פעולה, עם תאריך ושעה)
+  const stamp=()=>new Date().toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const addNote=(l,txt,extra={})=>{ const t=String(txt||"").trim(); if(!t) return; const notes=(String(l.notes||"").trim()?String(l.notes).trim()+"\n":"")+stamp()+" · "+t; return update(l,{notes,...extra}); };
+  const ago=d=>{ const m=Math.round((Date.now()-new Date(d))/60000); return m<60?"לפני "+m+" דק׳":m<1440?"לפני "+Math.round(m/60)+" שעות":Math.round(m/1440)===1?"אתמול":"לפני "+Math.round(m/1440)+" ימים"; };
   const del=async l=>{ if(!confirm("למחוק את הליד של "+(l.name||"")+"?\nהמחיקה סופית.")) return; setBusy(l.id);
     let ok=false; try{ const r=await sb.from('leads').delete().eq('id',l.id).select('id'); ok=!r.error&&r.data&&r.data.length>0; }catch(e){}
     if(!ok){ try{ const r2=await sb.from('leads').update({status:"נמחק",updated_at:new Date().toISOString()}).eq('id',l.id).select('id'); ok=!r2.error&&r2.data&&r2.data.length>0; }catch(e){} }
@@ -14975,9 +14980,9 @@ function LeadsPage({leads:leadsAll,reload,customers,setCustomers,goToCustomers})
       <button onClick={reload} style={{marginRight:window.Notification&&Notification.permission!=="granted"?0:"auto",padding:"6px 12px",borderRadius:8,border:`1px solid ${CLR.border}`,background:"#fff",cursor:"pointer",fontSize:13,fontFamily:"inherit"}}>🔄 רענון</button>
     </div>
     {shown.length===0&&<div style={{...card,textAlign:"center",color:CLR.muted,padding:30}}>אין לידים להצגה</div>}
-    {shown.map(l=><div key={l.id} style={{...card,display:"flex",flexWrap:"wrap",gap:"10px 18px",alignItems:"center",opacity:busy===l.id?0.6:1}}>
-      <div style={{flex:"1 1 220px",minWidth:0}}>
-        <div style={{fontWeight:700,fontSize:16}}>{l.name}</div>
+    {shown.map(l=>{ const isOpen=openId===l.id; const a=leadAttr(l); const nLines=String(l.notes||"").split("\n").filter(x=>x.trim()); return <div key={l.id} style={{...card,display:"flex",flexWrap:"wrap",gap:"10px 18px",alignItems:"center",opacity:busy===l.id?0.6:1,border:isOpen?"2px solid "+CLR.primary:card.border}}>
+      <div style={{flex:"1 1 220px",minWidth:0,cursor:"pointer"}} onClick={()=>{ setOpenId(isOpen?null:l.id); setNoteTxt(""); }}>
+        <div style={{fontWeight:700,fontSize:16}}>{l.name} <span style={{fontSize:12,color:CLR.primary,fontWeight:600}}>{isOpen?"▲ סגור":"▼ פרטים מלאים"}</span></div>
         <div style={{fontSize:13,color:CLR.muted,direction:"ltr",textAlign:"right"}}>{l.phone}</div>
         <div style={{fontSize:12,color:CLR.muted,marginTop:2}}>{new Date(l.created_at).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'})}</div>
       </div>
@@ -14991,13 +14996,40 @@ function LeadsPage({leads:leadsAll,reload,customers,setCustomers,goToCustomers})
         {LEAD_STATUSES.map(st=><option key={st} value={st}>{st}</option>)}
       </select>
       <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-        <a href={"tel:"+l.phone} onClick={()=>{if(l.status==="חדש")update(l,{status:"נוצר קשר"});}} style={{padding:"7px 12px",borderRadius:8,background:CLR.primary,color:"#fff",textDecoration:"none",fontSize:13,fontWeight:600}}>📞 חיוג</a>
+        <a href={"tel:"+l.phone} onClick={()=>{ addNote(l,"📞 חייגתי מהמערכת",l.status==="חדש"?{status:"נוצר קשר"}:{}); }} style={{padding:"7px 12px",borderRadius:8,background:CLR.primary,color:"#fff",textDecoration:"none",fontSize:13,fontWeight:600}}>📞 חיוג</a>
         <a href={"https://wa.me/"+waPhone(l.phone)+"?text="+encodeURIComponent("שלום "+l.name+", כאן הדברה 360. קיבלנו את פנייתך מהאתר"+(l.pest?" בנושא "+l.pest:"")+". מתי נוח לדבר?")} target="_blank" rel="noopener"
-          onClick={()=>{if(l.status==="חדש")update(l,{status:"נוצר קשר"});}} style={{padding:"7px 12px",borderRadius:8,background:"#25D366",color:"#fff",textDecoration:"none",fontSize:13,fontWeight:600}}>💬 וואטסאפ</a>
+          onClick={()=>{ addNote(l,"💬 נפתח וואטסאפ מהמערכת",l.status==="חדש"?{status:"נוצר קשר"}:{}); }} style={{padding:"7px 12px",borderRadius:8,background:"#25D366",color:"#fff",textDecoration:"none",fontSize:13,fontWeight:600}}>💬 וואטסאפ</a>
         {l.status!=="הפך ללקוח"&&<button onClick={()=>toCustomer(l)} style={{padding:"7px 12px",borderRadius:8,border:`1px solid ${CLR.primary}`,background:CLR.primaryLight,color:CLR.primary,fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>➕ צור לקוח</button>}
         {isAdminUser()&&<button onClick={()=>del(l)} title="מחיקת הליד" style={{padding:"7px 12px",borderRadius:8,border:"1px solid #fecaca",background:"#fff",color:"#dc2626",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>🗑️ מחק</button>}
       </div>
-    </div>)}
+      {!isOpen&&nLines.length>0&&<div onClick={()=>setOpenId(l.id)} style={{flex:"1 1 100%",fontSize:12.5,color:"#475569",background:"#f8fafc",borderRadius:8,padding:"5px 9px",cursor:"pointer",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>📝 {nLines[nLines.length-1]}{nLines.length>1?" (+"+(nLines.length-1)+")":""}</div>}
+      {isOpen&&<div style={{flex:"1 1 100%",borderTop:"1px solid "+CLR.border,paddingTop:10,display:"flex",flexWrap:"wrap",gap:14}}>
+        <div style={{flex:"1 1 260px",fontSize:13.5,lineHeight:1.8}}>
+          <div style={{fontWeight:800,marginBottom:4}}>📋 מה הלקוח השאיר באתר</div>
+          <div>👤 שם: <b>{l.name}</b></div>
+          <div>📞 טלפון: <b dir="ltr">{l.phone}</b></div>
+          <div>🐜 מזיק שבחר: <b>{l.pest||"לא בחר"}</b></div>
+          <div style={{fontSize:12,color:CLR.muted,background:"#f8fafc",borderRadius:8,padding:"4px 8px",margin:"4px 0"}}>ℹ️ בטופס באתר יש רק שם, טלפון ומזיק — אין שם תיבה להודעה, אז הלקוח לא יכול היה לכתוב עוד.</div>
+          <div>🕐 מתי: <b>{new Date(l.created_at).toLocaleString('he-IL',{weekday:'long',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</b> <span style={{color:CLR.muted}}>({ago(l.created_at)})</span></div>
+          <div>📄 מאיזה עמוד: <a href={SITE_BASE+(l.page_path||"/")} target="_blank" rel="noopener" style={{color:CLR.info}}>{leadPageName(l)}</a></div>
+          <div>📣 איך הגיע: <b>{a.src}</b>{a.first&&a.first!==a.src?" (בפעם הראשונה: "+a.first+")":""}</div>
+          {a.land&&a.land!==(l.page_path||"/")&&<div>🚪 נכנס לאתר דרך: {a.land}</div>}
+          {a.camp&&<div>🎯 קמפיין: {a.camp}</div>}
+          {a.kw&&<div>🔑 חיפש בגוגל: <b>{a.kw}</b></div>}
+          {a.ref&&<div style={{color:CLR.muted}}>🔗 הגיע מ: {a.ref}</div>}
+          {l.updated_at&&<div style={{color:CLR.muted,fontSize:12}}>עודכן לאחרונה: {new Date(l.updated_at).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'})}</div>}
+        </div>
+        <div style={{flex:"1 1 280px"}}>
+          <div style={{fontWeight:800,marginBottom:4,fontSize:13.5}}>📝 מעקב שלי</div>
+          {nLines.length?<div style={{background:"#f8fafc",border:"1px solid "+CLR.border,borderRadius:8,padding:"6px 9px",fontSize:13,lineHeight:1.7,marginBottom:6,maxHeight:160,overflow:"auto"}}>{nLines.map((x,i)=><div key={i}>{x}</div>)}</div>:<div style={{fontSize:12.5,color:CLR.muted,marginBottom:6}}>עוד לא נרשם כלום</div>}
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:6}}>
+            {["💬 שלחתי וואטסאפ","📞 התקשרתי — לא ענה","📞 דיברנו","⏳ לחזור אליו","❌ לא רלוונטי"].map(q=><button key={q} type="button" onClick={()=>addNote(l,q,q.startsWith("❌")?{status:"לא רלוונטי"}:l.status==="חדש"?{status:"נוצר קשר"}:{})} style={{border:"1px solid "+CLR.border,background:"#fff",borderRadius:16,padding:"5px 10px",fontSize:12.5,cursor:"pointer",fontFamily:"inherit"}}>{q}</button>)}
+          </div>
+          <div style={{display:"flex",gap:6}}><input value={noteTxt} onChange={e=>setNoteTxt(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter"){ addNote(l,noteTxt); setNoteTxt(""); } }} placeholder="הערה חופשית…" style={{flex:1,padding:"7px 9px",borderRadius:8,border:"1px solid #d1d5db",fontSize:13.5,fontFamily:"inherit"}}/>
+            <button type="button" onClick={()=>{ addNote(l,noteTxt); setNoteTxt(""); }} style={{border:"none",background:CLR.primary,color:"#fff",borderRadius:8,padding:"7px 12px",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>הוסף</button></div>
+        </div>
+      </div>}
+    </div>; })}
   </div>;
 }
 
@@ -15809,7 +15841,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "323";
+const APP_BUILD = "324";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
