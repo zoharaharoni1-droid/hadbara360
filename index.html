@@ -3334,10 +3334,17 @@ function ContactPickBtn({onPick}){
   if(!canPickContact()) return null;
   const pick=async()=>{ try{
       let props=["name","tel"]; try{ const sup=await navigator.contacts.getProperties(); props=props.filter(p=>sup.includes(p)); if(!props.length) props=["tel"]; }catch(_){}
-      // בחלק ממכשירי סמסונג בחירה עם V מחזירה רשימה ריקה כשמבקשים איש קשר אחד — לכן מבקשים "כמה" ולוקחים את הראשון
-      const res=await navigator.contacts.select(props,{multiple:true});
+      // מצב הבחירה מתחלף בין ניסיונות: בגלקסי (אנדרואיד חדש) הבחירה עוברת דרך בוחר אנשי הקשר של המערכת ואז מסך האישור של כרום,
+      // ובחלק מהמכשירים רק אחד מהמצבים מחזיר נתונים. שומרים מה עבד ומשתמשים בו מעכשיו.
+      const ok=lsGet("h360_cpick_mode",""); const tryOrder=ok==="multi"?[true,false]:ok==="single"?[false,true]:[false,true];
+      const last=lsGet("h360_cpick_last",""); const multi=last===""?tryOrder[0]:(last==="multi"?false:true);
+      let res=null, err=null; try{ res=await navigator.contacts.select(props,{multiple:ok?ok==="multi":multi}); }catch(e2){ if(e2&&e2.name==="AbortError") throw e2; err=e2; }
+      const used=(ok?ok==="multi":multi)?"multi":"single";
       const c=(res||[]).find(x=>x&&((x.tel||[]).length||(x.name||[]).length));
-      if(!c){ alert("לא התקבל איש קשר מהטלפון.\nנסה שוב: לחץ על השם (שיופיע V) ואז 'בוצע'.\nאם זה לא עובד — העתק את המספר ולחץ '📥 הדבק'."); return; }
+      if(!c){ lsSet("h360_cpick_last",used); if(ok) lsSet("h360_cpick_mode","");
+        let dbg=""; try{ dbg=(err?("שגיאה: "+(err.name||"")+" "+(err.message||"")):("תשובה: "+JSON.stringify(res).slice(0,120)))+" · "+used+" · "+props.join(",")+" · Chrome "+((navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1]||"?"); }catch(_){}
+        alert("לא התקבל איש קשר מהטלפון.\nלחץ שוב על 📇 — בפעם הבאה המערכת מנסה בדרך אחרת.\nבמסך 'רוצה לשתף' של כרום: השאר את 'מספרי טלפון' מסומן ב-V ולחץ 'בוצע'.\n\n(לבדיקה: "+dbg+")"); return; }
+      lsSet("h360_cpick_mode",used);
       const name=String((c.name||[])[0]||"").trim(); let tel=String((c.tel||[]).find(t=>/\d{6}/.test(String(t).replace(/\D/g,"")))||(c.tel||[])[0]||"").replace(/[^\d+]/g,""); if(tel.startsWith("+972")) tel="0"+tel.slice(4); else if(tel.startsWith("972")) tel="0"+tel.slice(3);
       onPick({name,tel}); try{ showToast("✅ נוסף: "+[name,tel].filter(Boolean).join(" · ")); }catch(_){} }catch(e){ if(e&&e.name!=="AbortError") alert("לא הצלחתי לפתוח את אנשי הקשר ("+(e&&e.message||e)+")"); } };
   return <button type="button" onClick={pick} style={{border:"1.5px solid #93c5fd",background:"#fff",color:"#1d4ed8",borderRadius:20,padding:"7px 14px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>📇 מאנשי הקשר</button>;
@@ -15841,7 +15848,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "324";
+const APP_BUILD = "325";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
