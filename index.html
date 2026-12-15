@@ -3330,10 +3330,74 @@ async function transcribeAudio(blob){
 }
 // 📇 בחירת איש קשר מהטלפון (Chrome באנדרואיד) — בלי לצאת מהאפליקציה ובלי להפסיק הקלטה
 const canPickContact=()=>{ try{ return !!(navigator.contacts&&navigator.contacts.select&&window.isSecureContext); }catch(e){ return false; } };
+// 📒 ספר טלפונים: אנשי הקשר של הטלפון מיובאים פעם אחת מקובץ .vcf (ייצוא מאפליקציית אנשי הקשר) ונשמרים רק במכשיר הזה (localStorage h360_phonebook)
+const PB_KEY="h360_phonebook";
+const pbLoad=()=>{ try{ return JSON.parse(localStorage.getItem(PB_KEY)||"null")||{at:"",list:[]}; }catch(e){ return {at:"",list:[]}; } };
+const qpDecode=(v,cs)=>{ const bytes=[]; const t=v.replace(/=\r?\n/g,""); for(let i=0;i<t.length;i++){ if(t[i]==="="&&/^[0-9A-Fa-f]{2}$/.test(t.substr(i+1,2))){ bytes.push(parseInt(t.substr(i+1,2),16)); i+=2; } else bytes.push(t.charCodeAt(i)&255); }
+  try{ return new TextDecoder(/8859-8|windows-1255/i.test(cs||"")?"windows-1255":"utf-8").decode(new Uint8Array(bytes)); }catch(e){ return t; } };
+function vcfParse(text){
+  const raw=String(text||"").replace(/\r\n/g,"\n");
+  // שורות המשך: QP מסתיימות ב-= ; רגילות מתחילות ברווח
+  const lines=[]; raw.split("\n").forEach(l=>{ const prev=lines[lines.length-1];
+    if(prev!=null&&/ENCODING=QUOTED-PRINTABLE/i.test(prev)&&/=$/.test(prev)) lines[lines.length-1]=prev.slice(0,-1)+l;
+    else if(prev!=null&&/^[ \t]/.test(l)) lines[lines.length-1]=prev+l.slice(1); else lines.push(l); });
+  const out=[]; let cur=null;
+  const val=(head,v)=>{ const qp=/ENCODING=QUOTED-PRINTABLE/i.test(head); const cs=(head.match(/CHARSET=([^;:]+)/i)||[])[1]; return (qp?qpDecode(v,cs):v).replace(/\\([,;\\])/g,"$1").replace(/\\n/gi," ").trim(); };
+  lines.forEach(l=>{ const L=l.trim(); if(/^BEGIN:VCARD/i.test(L)){ cur={fn:"",n:"",org:"",t:[]}; return; }
+    if(/^END:VCARD/i.test(L)){ if(cur){ const name=cur.fn||cur.n||cur.org; const tels=[...new Set(cur.t.map(x=>telFromText(x)||String(x).replace(/[^\d+]/g,"")).filter(x=>x.replace(/\D/g,"").length>=7))]; if(tels.length) out.push({n:name||tels[0],t:tels,o:cur.org&&cur.org!==name?cur.org:""}); } cur=null; return; }
+    if(!cur) return; const i=L.indexOf(":"); if(i<0) return; const head=L.slice(0,i), v=L.slice(i+1); const key=head.split(";")[0].replace(/^item\d+\./i,"").toUpperCase();
+    if(key==="FN") cur.fn=val(head,v); else if(key==="N"&&!cur.n){ const p=val(head,v).split(";"); cur.n=[p[1],p[2],p[0]].filter(Boolean).join(" ").trim(); } else if(key==="ORG") cur.org=val(head,v).replace(/;+/g," ").trim(); else if(key==="TEL") cur.t.push(val(head,v)); });
+  // איחוד כפולים (אותו שם + אותו מספר)
+  const seen=new Map(); out.forEach(c=>{ const k=c.n+"|"+c.t.join(","); if(!seen.has(k)) seen.set(k,c); });
+  return [...seen.values()].sort((a,b)=>a.n.localeCompare(b.n,"he"));
+}
+const pbNorm=x=>String(x||"").toLowerCase().replace(/[׳'"`.\-_]/g,"").replace(/\s+/g," ").trim();
+function PhoneBookModal({onPick,onClose,nativePick}){
+  const [pb,setPb]=useState(pbLoad); const [q,setQ]=useState(""); const [msg,setMsg]=useState(""); const [busy,setBusy]=useState(false);
+  const fileRef=React.useRef(null);
+  const load=async e=>{ const fs=[...(e.target.files||[])]; e.target.value=""; if(!fs.length) return; setBusy(true); setMsg("");
+    try{ let all=[]; for(const f of fs){ all=all.concat(vcfParse(await f.text())); }
+      if(!all.length){ setMsg("❌ לא מצאתי אנשי קשר עם טלפון בקובץ. ודא שבחרת קובץ ‎.vcf‎ שיוצא מאנשי הקשר."); setBusy(false); return; }
+      const m=new Map(); all.forEach(c=>m.set(c.n+"|"+c.t.join(","),c)); const list=[...m.values()].sort((a,b)=>a.n.localeCompare(b.n,"he"));
+      const nb={at:new Date().toISOString(),list}; try{ localStorage.setItem(PB_KEY,JSON.stringify(nb)); }catch(err){ setMsg("❌ אין מספיק מקום במכשיר לשמור את כל אנשי הקשר."); setBusy(false); return; }
+      setPb(nb); setMsg("✅ נטענו "+list.length+" אנשי קשר"); }catch(err){ setMsg("❌ לא הצלחתי לקרוא את הקובץ: "+(err&&err.message||err)); }
+    setBusy(false); };
+  const list=pb.list||[]; const nq=pbNorm(q); const qd=q.replace(/\D/g,"");
+  const hits=!q.trim()?list.slice(0,60):list.filter(c=>pbNorm(c.n+" "+(c.o||"")).includes(nq)||(qd.length>=3&&c.t.some(t=>t.replace(/\D/g,"").includes(qd)))).slice(0,80);
+  const pick=(c,t)=>{ onPick({name:c.n,tel:t}); try{ showToast("✅ נוסף: "+c.n+" · "+t); }catch(_){} onClose(); };
+  const btn={border:"1.5px solid #93c5fd",background:"#fff",color:"#1d4ed8",borderRadius:20,padding:"7px 12px",fontSize:13.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"};
+  return ReactDOM.createPortal(<div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(15,23,42,.45)",zIndex:100050,display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+    <div onClick={e=>e.stopPropagation()} dir="rtl" style={{background:"#fff",width:"100%",maxWidth:520,maxHeight:"88vh",borderRadius:"16px 16px 0 0",display:"flex",flexDirection:"column",boxShadow:"0 -8px 30px rgba(0,0,0,.2)"}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,padding:"12px 14px",borderBottom:"1px solid #e2e8f0"}}>
+        <b style={{fontSize:16,flex:1}}>📒 אנשי הקשר שלי {list.length?<span style={{fontSize:12,color:"#64748b",fontWeight:400}}>({list.length})</span>:null}</b>
+        <button type="button" onClick={onClose} style={{border:"none",background:"none",fontSize:20,cursor:"pointer"}}>✕</button></div>
+      {list.length>0&&<div style={{padding:"10px 14px"}}><input autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="🔎 חפש שם או מספר…" style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1.5px solid #93c5fd",fontSize:16,fontFamily:"inherit"}}/></div>}
+      <div style={{overflow:"auto",flex:1,padding:"0 14px"}}>
+        {list.length===0?<div style={{fontSize:14,lineHeight:1.7,padding:"10px 0"}}>
+          <div style={{fontWeight:800,marginBottom:6}}>מעבירים את אנשי הקשר פעם אחת:</div>
+          <div><b>1.</b> בטלפון: אפליקציית <b>אנשי קשר</b> ← ☰ (שלושת הקווים) ← <b>ניהול אנשי קשר</b> ← <b>ייבוא או ייצוא אנשי קשר</b> ← <b>ייצוא</b> ← אחסון פנימי. נשמר קובץ אנשי קשר (סוג VCF).</div>
+          <div><b>2.</b> כאן: לחץ למטה "📂 בחר קובץ" ובחר את הקובץ (בדרך כלל בתיקייה "הקבצים שלי" / Downloads).</div>
+          <div style={{fontSize:12.5,color:"#64748b",marginTop:6}}>🔒 אנשי הקשר נשמרים רק במכשיר הזה — לא בענן ולא אצל עובדים אחרים.</div>
+        </div>:hits.length===0?<div style={{color:"#64748b",fontSize:14,padding:12,textAlign:"center"}}>לא נמצא "{q}"</div>:
+        hits.map((c,i)=><div key={i} style={{padding:"8px 0",borderBottom:"1px solid #f1f5f9"}}>
+          <div style={{fontWeight:700,fontSize:15}}>{c.n}{c.o?<span style={{fontWeight:400,fontSize:12,color:"#64748b"}}> · {c.o}</span>:null}</div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:4}}>{c.t.map(t=><button key={t} type="button" onClick={()=>pick(c,t)} style={{...btn,padding:"5px 12px",direction:"ltr"}}>{t}</button>)}</div>
+        </div>)}
+        {!q.trim()&&list.length>60&&<div style={{fontSize:12,color:"#64748b",textAlign:"center",padding:8}}>מוצגים 60 ראשונים — הקלד שם לחיפוש</div>}
+      </div>
+      <div style={{padding:"10px 14px",borderTop:"1px solid #e2e8f0",display:"flex",flexWrap:"wrap",gap:8,alignItems:"center"}}>
+        <input ref={fileRef} type="file" accept=".vcf,text/vcard,text/x-vcard,text/directory" multiple onChange={load} style={{display:"none"}}/>
+        <button type="button" disabled={busy} onClick={()=>fileRef.current&&fileRef.current.click()} style={{...btn,border:"1.5px solid #86efac",color:"#166534"}}>{busy?"⏳ טוען…":list.length?"🔄 עדכן מקובץ חדש":"📂 בחר קובץ אנשי קשר"}</button>
+        {nativePick&&<button type="button" onClick={()=>{ onClose(); nativePick(); }} style={{...btn,fontWeight:500,fontSize:12.5}}>בחירה ישירה מהטלפון</button>}
+        {list.length>0&&<span style={{fontSize:11.5,color:"#94a3b8"}}>עודכן {fmtDate(String(pb.at||"").slice(0,10))}</span>}
+        {msg&&<div style={{flex:"1 1 100%",fontSize:13.5,fontWeight:700,color:/^✅/.test(msg)?"#15803d":"#b91c1c"}}>{msg}</div>}
+      </div>
+    </div></div>,document.body);
+}
 const CPICK_WAYS=[{m:false,p:["name","tel"]},{m:true,p:["name","tel"]},{m:false,p:["tel"]},{m:true,p:["tel"]}];
 const telFromText=t=>{ const m=String(t||"").match(/(\+?972[\s-]?|0)(?:[\s-]?\d){8,9}/); if(!m) return ""; let d=m[0].replace(/[^\d+]/g,""); if(d.startsWith("+972")) d="0"+d.slice(4); else if(d.startsWith("972")) d="0"+d.slice(3); return d; };
 function ContactPickBtn({onPick,paste:withPaste=true}){
-  const cp=canPickContact(); if(!cp&&!withPaste) return null;
+  const cp=canPickContact(); const [pbOpen,setPbOpen]=useState(false);
   const pick=async()=>{ try{
       let sup=null; try{ sup=await navigator.contacts.getProperties(); }catch(_){}
       // בגלקסי (אנדרואיד חדש) הבחירה עוברת דרך בוחר המערכת ואז מסך האישור של כרום, ובחלק מהגרסאות כרום מחזיר רשימה ריקה.
@@ -3353,7 +3417,8 @@ function ContactPickBtn({onPick,paste:withPaste=true}){
     onPick({name:"",tel}); try{ showToast("✅ הודבק: "+tel); }catch(_){} };
   const bs={border:"1.5px solid #93c5fd",background:"#fff",color:"#1d4ed8",borderRadius:20,padding:"7px 14px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"};
   return <span style={{display:"inline-flex",gap:6,flexWrap:"wrap"}}>
-    {cp&&<button type="button" onClick={pick} style={bs}>📇 מאנשי הקשר</button>}
+    <button type="button" onClick={()=>setPbOpen(true)} style={bs}>📇 מאנשי הקשר</button>
+    {pbOpen&&<PhoneBookModal onPick={onPick} onClose={()=>setPbOpen(false)} nativePick={cp?pick:null}/>}
     {withPaste&&<button type="button" onClick={paste} style={{...bs,border:"1.5px solid #86efac",color:"#166534"}}>📋 הדבק מספר</button>}
   </span>;
 }
@@ -15856,7 +15921,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "326";
+const APP_BUILD = "327";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
