@@ -1092,6 +1092,16 @@ async function blkLoad(){ if(!sb) return blkGet(); try{ const {data}=await sb.st
 async function blkSave(list){ localStorage.setItem(BLK_KEY,JSON.stringify(list)); try{ window.dispatchEvent(new Event("h360-blk")); }catch(e){} if(!sb) return; await sb.storage.from('contracts').upload("company/instrblk-"+String(Date.now()).padStart(15,"0")+".json",new Blob([JSON.stringify(list)],{type:"application/json"}),{contentType:"application/json",upsert:false}); }
 function useBlk(){ const [l,setL]=useState(()=>blkGet()); React.useEffect(()=>{ let on=true; blkLoad().then(v=>on&&setL(v)); const h=()=>setL(blkGet()); window.addEventListener("h360-blk",h); return ()=>{on=false;window.removeEventListener("h360-blk",h);}; },[]); return l; }
 // מה נעשה ביומן: שיטות, מקומות, מזיקים
+// 🏠→🏢 "בית" בהנחיות מתאים לדירה / בית פרטי. במסעדה, משרד, מחסן, בניין וכו' — מחליפים בשם המקום ("בתוך המסעדה", "מחוץ למשרד")
+const placeNoun=pt=>{ pt=String(pt||"").trim(); if(!pt||/דירה|בית פרטי|וילה|דירת גן|קוטג|פנטהאוז|^בית$/.test(pt)) return "";
+  const M=[[/מסעד|בית קפה|קפה|מזנון|פיצרי|בר$/,"המסעדה"],[/משרד/,"המשרד"],[/מחסן/,"המחסן"],[/גן ילדים|מעון|פעוטון|^גן$/,"הגן"],[/קניון|מרכז מסחרי/,"הקניון"],[/חנות|מרכול|סופר/,"החנות"],[/מפעל/,"המפעל"],[/בניין/,"הבניין"],[/מלון/,"המלון"],[/עסק/,"העסק"]];
+  const hit=M.find(([r])=>r.test(pt)); if(hit) return hit[1]; if(/בית/.test(pt)) return ""; return "המקום"; };
+const HB="(?<![\u0590-\u05FF])", HE="(?![\u0590-\u05FF])";
+function placeify(text,log){ const N=placeNoun(((log&&log.place)||{}).type||(log&&log.structureType)); if(!N||!text) return text; const n=N.slice(1);
+  const fem=/המסעדה|החנות/.test(N);
+  let t=String(text).replace(/ועד הבית/g,"\u0001").replace(/לבית, לבניין או לגן/g,"\u0002");
+  [["מהבית המטופל","מ"+N+" המטופל"+(fem?"ת":"")],["הבית המטופל",N+" המטופל"+(fem?"ת":"")],["בתוך הבית","בתוך "+N],["מחוץ לבית","מחוץ ל"+n],["מהבית","מ"+N],["לבית","ל"+n],["בבית","ב"+n],["הבית","ה"+n]].forEach(([a,b])=>{ t=t.replace(new RegExp(HB+a+HE,"g"),b); });
+  return t.replace(/\u0001/g,"ועד הבית").replace(/\u0002/g,"לבית, לבניין או לגן"); }
 function blkCtx(f){ const m=new Set(), pl=new Set();
   (f.materials||[]).forEach(x=>{ const t=String(x.method||""); const rod=x.method==="תחנת האכלה"||x.cat==="rodent"||RODENT_SPOTS.some(([k])=>parseInt(x[k])>0);
     if(!rod&&(!t||/ריסוס|ערפול/.test(t))) m.add("spray"); if(!rod&&/ערפול/.test(t)) m.add("fog"); if(/השמדת קן/.test(t)) m.add("nestkill"); if(/ג['׳]ל/.test(t)) m.add("gel"); if(/גרגיר/.test(t)) m.add("granules"); if(/אבק/.test(t)) m.add("dust");
@@ -1147,7 +1157,7 @@ const blkLineOn=(b,ctx)=>{ if(b.st!=="ok"||b.deleted) return false; const m=b.m|
 // בונה את "מהות הטיפול" מהחלקים המתאימים — אותם מזהים כמו הנוסחים המוכנים (g_spray, g_safety, p_…)
 function blkAssemble(blocks,f){ const ctx=blkCtx(f); const out=[]; const gids=[...new Set(blocks.map(b=>b.g))];
   gids.forEach(g=>{ if(!blkGroupOn(g,ctx)) return; const L=blocks.filter(b=>b.g===g&&blkLineOn(b,ctx)); if(!L.length) return; const d=TERMS_DEFAULT.find(x=>x.id===g)||{};
-    out.push({id:g,title:d.title||g,text:L.map(b=>"• "+String(b.text).replace(/\{אזורים\}/g,[...new Set(ctx.AR)].map(a=>/מרפס/.test(a)?a+" (אזור חיצוני)":a).join(", "))).join("\n")}); }); return out; }
+    out.push({id:g,title:placeify(d.title||g,f),text:L.map(b=>"• "+placeify(String(b.text),f).replace(/\{אזורים\}/g,[...new Set(ctx.AR)].map(a=>/מרפס/.test(a)?a+" (אזור חיצוני)":a).join(", "))).join("\n")}); }); return out; }
 const blkCondTxt=b=>{ const M=Object.fromEntries(BLK_METHODS), PL=Object.fromEntries(BLK_PLACES); const a=[];
   if((b.m||[]).length) a.push((b.m||[]).map(x=>M[x]).join(b.all?" + ":" / ")); if((b.nm||[]).length) a.push("בלי "+(b.nm||[]).map(x=>M[x]).join(" / ")); if((b.pl||[]).length) a.push((b.pl||[]).map(x=>PL[x]||x).join(" / ")); if((b.npl||[]).length) a.push("לא ב"+(b.npl||[]).map(x=>PL[x]||x).join(" / ")); return a.length?a.join(" · "):"תמיד (כשהמזיק מסומן)"; };
 function useTermsTpl(){ const [l,setL]=useState(()=>termsTpl()); React.useEffect(()=>{ let on=true; loadTermsTpl().then(v=>on&&setL(v)); const h=()=>setL(termsTpl()); window.addEventListener("h360-terms",h); return ()=>{on=false;window.removeEventListener("h360-terms",h);}; },[]); return l; }
@@ -1155,7 +1165,8 @@ function useTermsTpl(){ const [l,setL]=useState(()=>termsTpl()); React.useEffect
 const termsAuto=(tpl,pests,hasSpray,place)=>{ const pt=String((place&&place.type)||""), ex=JSON.stringify((place&&place.extras)||[]); const out=/בניין|עסק|מחסן|מסעדה|משרד|גן/.test(pt)||/חצר|גינה/.test(ex);
   return termsRelevant(tpl,pests,hasSpray).filter(t=>t.id==="p_rodent_in"?!out:t.id==="p_rodent_out"?out:true); };
 // כותרת הנוסח במסמך: נוסח של מזיק שלא נמצא ביומן (למשל נוסח "תיקן אמריקאי" בטיפול לתיקן גרמני) → "הדברה בריסוס"
-function termTitleFor(t,log){ const d=TERMS_DEFAULT.find(x=>x.id===t.id); const title=String(t.title||""); if(!d||!/^p_/.test(t.id)||title!==d.title) return title;
+function termTitleFor(t,log){ return placeify(termTitleFor0(t,log),log); }
+function termTitleFor0(t,log){ const d=TERMS_DEFAULT.find(x=>x.id===t.id); const title=String(t.title||""); if(!d||!/^p_/.test(t.id)||title!==d.title) return title;
   const P=hebFin([...((log&&log.pest)||[]),String((log&&log.customPest)||"")].join(" ")); if((d.m||[]).some(k=>P.includes(hebFin(k)))) return title;
   return ((log&&log.materials)||[]).some(m=>/ריסוס/.test(m.method||""))?"הדברה בריסוס":"הנחיות נוספות"; }
 const termsRelevant=(tpl,pests,hasSpray)=>{ const P=hebFin((pests||[]).join(" ")); return tpl.filter(t=>t.when==="spray"?hasSpray:(t.m||[]).some(k=>P.includes(hebFin(k)))&&!(t.not||[]).some(k=>P.includes(hebFin(k)))); };
@@ -1897,10 +1908,10 @@ function execLogHtml({company,docNum,log,chemicals}){
       <div style="display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;">${reentryNone(log.reentry)?"<span><b>אין צורך לצאת מהמקום</b> — לכל הנוכחים</span>":reentryShown(log.reentry).map(g=>`<span><b>${g.l}:</b> ${hrsLabel(log.reentry[g.k])}</span>`).join("")}</div></div>`:""}
     ${(log.instructions||[]).length?`<div style="background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:10px 14px;margin-bottom:14px;">
       <div style="font-weight:700;color:#166534;font-size:14px;margin-bottom:6px;">📋 הנחיות ללקוח</div>
-      <ul style="margin:0;padding-right:18px;font-size:13px;line-height:1.8;">${log.instructions.map(t=>`<li>${t}</li>`).join("")}</ul></div>`:""}
+      <ul style="margin:0;padding-right:18px;font-size:13px;line-height:1.8;">${log.instructions.map(t=>`<li>${placeify(t,log)}</li>`).join("")}</ul></div>`:""}
     ${(log.terms||[]).length?`<div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px;margin-bottom:14px;background:#f8fafc;">
       <div style="font-weight:700;color:#1e293b;font-size:14px;margin-bottom:4px;">📜 מהות הטיפול והנחיות</div>
-      ${log.terms.map(t=>`<div style="margin-top:8px;"><div style="font-weight:700;font-size:13px;color:#1a5c3a;margin-bottom:2px;">${String(termTitleFor(t,log)).replace(/[<>&]/g,"")}</div><div style="font-size:12.5px;line-height:1.7;white-space:pre-wrap;">${String(t.text||"").replace(/[<>&]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;"}[c]))}</div></div>`).join("")}</div>`:""}
+      ${log.terms.map(t=>`<div style="margin-top:8px;"><div style="font-weight:700;font-size:13px;color:#1a5c3a;margin-bottom:2px;">${String(termTitleFor(t,log)).replace(/[<>&]/g,"")}</div><div style="font-size:12.5px;line-height:1.7;white-space:pre-wrap;">${String(placeify(t.text||"",log)).replace(/[<>&]/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;"}[c]))}</div></div>`).join("")}</div>`:""}
     ${log.safetyText?`<div style="border:2px solid #ef4444;border-radius:8px;padding:12px 14px;margin-bottom:14px;background:#fff5f5;">
       <div style="font-weight:700;color:#dc2626;font-size:13px;margin-bottom:6px;">⚠️ הנחיות בטיחות לדייר</div>
       <pre style="font-family:Arial;font-size:13px;white-space:pre-wrap;line-height:1.8;">${log.safetyText}</pre></div>`:""}
@@ -1939,7 +1950,7 @@ function execLogWAText(log){
     log.workerName?"👷 מדביר: "+(log.workerDocName||log.workerName)+(log.workerLicense?" (רישיון "+log.workerLicense+")":""):"",
     shownDevices(log).length?"🪤 מוצרי הדברה:"+shownDevices(log).map(d=>"\n  • "+d.type+" × "+(d.qty||1)+(d.location?" — "+d.location:"")).join(""):"",
     reentryLines(log.reentry).length?"\n⏱️ *זמן מחוץ למקום אחרי הטיפול:*\n"+reentryLines(log.reentry).map(x=>"  • "+x).join("\n"):"",
-    (log.instructions||[]).length?"\n📋 *הנחיות:*\n"+log.instructions.map(x=>"  • "+x).join("\n"):"",
+    (log.instructions||[]).length?"\n📋 *הנחיות:*\n"+log.instructions.map(x=>"  • "+placeify(x,log)).join("\n"):"",
     log.extermination_notes?"\n📝 הנחיות: "+log.extermination_notes:"",
     log.notes?"\n📝 "+log.notes:"",
     log.docNum?"\nמס׳ יומן ביצוע: "+log.docNum:"",
@@ -15921,7 +15932,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "327";
+const APP_BUILD = "328";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
