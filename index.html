@@ -1887,7 +1887,7 @@ function execLogHtml({company,docNum,log,chemicals}){
         <div style="font-size:12px;color:#555;">${company.licensePrefix}</div></div>
       <div style="text-align:left;"><div style="font-size:20px;font-weight:700;color:#1a5c3a;">${log.exterminate===false?"יומן ביצוע שירות":"יומן ביצוע הדברה"}</div>
         <div style="font-size:13px;color:#555;">מס׳ ${docNum}</div>
-        <div style="font-size:13px;color:#555;">תאריך: ${fmtDate(log.date)}</div></div>
+        <div style="font-size:13px;color:#555;">תאריך: ${fmtDate(log.date)}${log.time?" · שעה "+log.time:""}</div></div>
     </div>
     <div style="background:#f0f9f4;border-radius:8px;padding:9px 14px;margin-bottom:8px;font-size:13px;">
       <b style="color:#1a5c3a;">לקוח:</b> ${log.clientName}${log.contactName?` &nbsp;·&nbsp; <b>איש קשר:</b> ${log.contactName}`:""}${log.placeName&&log.placeName!==log.clientName?` &nbsp;·&nbsp; <b>מקום:</b> ${log.placeName}`:""}${log.placePhone?` &nbsp;·&nbsp; <b>טלפון המקום:</b> ${log.placePhone}`:""}${log.address?` &nbsp;·&nbsp; <b>כתובת:</b> ${log.address}${log.unit?" ("+log.unit+")":""}`:""}${((log.place&&log.place.type)||log.structureType)?` &nbsp;·&nbsp; <b>מבנה:</b> ${(log.place&&log.place.type)||log.structureType}`:""}</div>
@@ -1964,7 +1964,7 @@ function execLogWAText(log){
   const mats=(log.materials||[]).filter(m=>m&&m.name).map(m=>"\n  • "+m.name+(m.active?" ("+m.active+")":"")+(m.method?" — "+m.method:"")+(stationsText(m)?" · "+stationsText(m):"")+((m.areas||[]).length?" · "+m.areas.join(", "):"")).join("");
   return ["שלום "+(log.contactName||log.clientName||"")+" 👋","",
     "מצורף סיכום הטיפול שבוצע אצלכם — "+COMPANY.name,
-    "📅 תאריך: "+fmtDate(log.date),
+    "📅 תאריך: "+fmtDate(log.date)+(log.time?" · שעה "+log.time:""),
     log.address?"📍 כתובת: "+log.address+(log.unit?" ("+log.unit+")":""):"",
     (log.scope||[]).length?"🏠 המקום המטופל: "+log.scope.join(" · "):"",
     (log.services||[]).length?"🧾 השירות שבוצע: "+serviceLabel(log):"",
@@ -4178,6 +4178,15 @@ function ExecSmartFill({onApply,chemNames,memory,value,onChange,startClosed=fals
   </div>;
 }
 
+// 🕐 שעת טיפול — לא חובה: כבוי כברירת מחדל; לחיצה מוסיפה (שעת התור או השעה עכשיו), ✕ מוריד
+function TreatTime({value,onChange,apptTime}){
+  const now=()=>{ const d=new Date(); return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); };
+  const fromAppt=()=>{ const m=String(apptTime||"").match(/(\d{1,2}):(\d{2})/); return m?m[1].padStart(2,"0")+":"+m[2]:""; };
+  if(!value) return <button type="button" onClick={()=>onChange(fromAppt()||now())} style={{border:"1px dashed #94a3b8",background:"#fff",color:"#475569",borderRadius:16,padding:"4px 10px",fontSize:12.5,cursor:"pointer",fontFamily:"inherit",marginTop:4}}>🕐 ＋ שעת טיפול</button>;
+  return <div style={{display:"flex",alignItems:"center",gap:6,marginTop:4}}><span style={{fontSize:12.5,color:"#475569"}}>🕐 שעה</span>
+    <input type="time" value={value} onChange={e=>onChange(e.target.value)} style={{padding:"5px 8px",borderRadius:8,border:"1px solid #d1d5db",fontSize:14,fontFamily:"inherit"}}/>
+    <button type="button" onClick={()=>onChange("")} title="בלי שעה" style={{border:"none",background:"none",color:"#b91c1c",cursor:"pointer",fontSize:14}}>✕</button></div>;
+}
 function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,workers=[],appointments=[],customers=[],execLogs=[],maintenance=[],aiR=null}){
   // 🧪 הערכה של המדביר (החומרים שלי) — מספר האצווה משם נכנס לבד
   const kitW=(prefillAppt&&workers.find(w=>w.id===prefillAppt.workerId))||(worker&&(workers.find(w=>String(w.id)===String(worker.id))||worker))||{};
@@ -4231,6 +4240,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
     terms:         initialData?.terms         || [],
     hasPets:       !!initialData?.hasPets, hasBaby: !!initialData?.hasBaby,
     date:          initialData?.date          || prefillAppt?.date          || todayStr(),
+    time:          initialData?.time          || "",
     workerName:    initialData?.workerName    || defaultWorker.name || "",
     workerLicense: initialData?.workerLicense || (initialData?.workerName?"":defaultWorker.licenseNum) || lic0.num || "",
     workerLicenseType: initialData?.workerLicenseType || (initialData?.workerName?"":(defaultWorker.licenseType || defaultWorker.license)) || lic0.type || "",
@@ -4540,6 +4550,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
         <ECG><ECF label="עיר" req value={sp.city} onChange={v=>setA("city",v)} list="el-cities" ph="התחילו להקליד…"/><ECF label="רחוב ומספר" req value={sp.street} onChange={v=>setA("street",v)} list="el-streets" ph="הרצל 12"/></ECG>
         <datalist id="el-cities">{elCities.map(c=><option key={c.code} value={c.name}/>)}</datalist><datalist id="el-streets">{elStreets.map(st=><option key={st} value={st+" "}/>)}</datalist>
         <ECG cols="1 1 1.4">{(f.place||{}).type!=="בניין משותף"?<><ECF label="קומה" value={u.floor} onChange={v=>setU("floor",v)} ph="—"/><ECF label="דירה" value={u.aptNum} onChange={v=>setU("aptNum",v)} ph="—"/></>:<><div/><div/></>}<ECF label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/></ECG>
+        <div style={{display:"flex",justifyContent:"flex-end",margin:"-4px 0 6px"}}><TreatTime value={f.time} onChange={v=>set("time",v)} apptTime={prefillAppt&&prefillAppt.time}/></div>
         <SameAddrCust f={f} customers={customers} onPick={c=>{ pickCust(c); showToast("✓ חובר ללקוח הקיים — הפרטים מולאו"); }}/>
         {(f.place||{}).type==="בניין משותף"&&<BillToBar f={f} setF={setF}/>}
       </div>; },
@@ -4667,7 +4678,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
           <datalist id="el-streets">{elStreets.map(st=><option key={st} value={st+" "}/>)}</datalist></div>
       </G2>; })()}
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>{(f.place||{}).type!=="בניין משותף"?(()=>{ const u=unitParse(f.unit); const setU=(k,v)=>{ v=String(v).replace(/^\s*(קומה|קומת|דירה)\s*/,""); setF(x=>({...x,unit:unitJoin({...unitParse(x.unit),[k]:v.trim()==="קרקע"&&k==="floor"?"קרקע":v})})); };
-      return <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}><Inp label="קומה" value={u.floor} onChange={v=>setU("floor",v)} placeholder="—"/><Inp label="דירה" value={u.aptNum} onChange={v=>setU("aptNum",v)} placeholder="—"/></div>; })():<div/>}<Inp label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/></div>
+      return <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}><Inp label="קומה" value={u.floor} onChange={v=>setU("floor",v)} placeholder="—"/><Inp label="דירה" value={u.aptNum} onChange={v=>setU("aptNum",v)} placeholder="—"/></div>; })():<div/>}<div><Inp label="תאריך" type="date" value={f.date} onChange={v=>set("date",v)}/><div style={{marginTop:-6,marginBottom:8}}><TreatTime value={f.time} onChange={v=>set("time",v)} apptTime={prefillAppt&&prefillAppt.time}/></div></div></div>
 
     </>)}
     {sec("service","🧾","סוג השירות",serviceLabel(f)||"לא נבחר",f.exterminate||f.services.length?"ok":"req",<div>
@@ -5165,7 +5176,7 @@ function ExecLogTab({currentUser,workers,appointments,setAppointments,execLogs,s
     const wName = data.workerName || aptWorker?.name || workerObj.name;
     const wLicense = data.workerLicense || selW?.licenseNum || aptWorker?.licenseNum || workerObj.licenseNum || "";
     const wId = selW?.id || aptWorker?.id || workerObj.id || null;
-    const newLog={id:savedLog?savedLog.id:nextId(execLogs),docNum:savedLog?savedLog.docNum:nextExecNum(execLogs),apptId:prefillAppt?.id||savedLog?.apptId||null,customerId:data.customerId||prefillAppt?.customerId||savedLog?.customerId||null,phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],stationChanges:data.stationChanges||[],date:data.date,clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:wId,workerName:wName,workerDocName:docNameOf(selW||aptWorker||workerObj)||wName,workerLicense:wLicense,safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
+    const newLog={id:savedLog?savedLog.id:nextId(execLogs),docNum:savedLog?savedLog.docNum:nextExecNum(execLogs),apptId:prefillAppt?.id||savedLog?.apptId||null,customerId:data.customerId||prefillAppt?.customerId||savedLog?.customerId||null,phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],stationChanges:data.stationChanges||[],date:data.date,time:data.time||"",clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:wId,workerName:wName,workerDocName:docNameOf(selW||aptWorker||workerObj)||wName,workerLicense:wLicense,safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
     const fx=!savedLog&&fixRef.current; if(fx){ newLog.replacesId=fx.id; newLog.replaces=fx.docNum||""; fixRef.current=null; }
     ensureLogCustomer(newLog,customers,setCustomers);
     setExecLogs(ls=>savedLog?ls.map(l=>l.id===newLog.id?newLog:l):[newLog,...ls.map(l=>fx&&String(l.id)===String(fx.id)?{...l,replacedBy:newLog.docNum,replacedAt:new Date().toISOString()}:l)]);
@@ -7104,7 +7115,7 @@ function WeekCalendar({appointments,setAppointments,customers,setCustomers,worke
   const saveLog=(data,existing)=>{
     const aptWorker=workers.find(w=>w.name===data.workerName)||workers.find(w=>w.id===logAppt?.workerId)||{};
     const id=existing?existing.id:nextId(execLogs);
-    const newLog={...(existing?Object.fromEntries(["sentAt","reviewRequestedAt","invoiceNum","createdAt"].filter(k=>existing[k]!=null).map(k=>[k,existing[k]])):{}),id,docNum:existing?existing.docNum:nextExecNum(execLogs),phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],stationChanges:data.stationChanges||[],apptId:logAppt&&!logAppt._ai?logAppt.id:null,customerId:data.customerId||logAppt?.customerId||null,date:data.date,clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:aptWorker.id||logAppt?.workerId||null,workerName:data.workerName||aptWorker.name||workerObj.name,workerDocName:docNameOf(aptWorker.name?aptWorker:workerObj)||data.workerName||aptWorker.name||workerObj.name,workerLicense:data.workerLicense||aptWorker.licenseNum||workerObj.licenseNum||workerLicFor(data.workerName||aptWorker.name||workerObj.name,workers,execLogs).num||"",safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
+    const newLog={...(existing?Object.fromEntries(["sentAt","reviewRequestedAt","invoiceNum","createdAt"].filter(k=>existing[k]!=null).map(k=>[k,existing[k]])):{}),id,docNum:existing?existing.docNum:nextExecNum(execLogs),phone:data.phone||"",workerLicenseType:data.workerLicenseType||"",extraWorkers:data.extraWorkers||[],scope:data.scope||[],maintenanceId:data.maintenanceId||null,stationChecks:data.stationChecks||[],stationChanges:data.stationChanges||[],apptId:logAppt&&!logAppt._ai?logAppt.id:null,customerId:data.customerId||logAppt?.customerId||null,date:data.date,time:data.time||"",clientName:data.clientName,contactName:data.contactName||"",address:data.address,structureType:data.structureType,pest:data.pest,pestLevel:data.pestLevel,materials:data.materials,extermination_notes:data.extermination_notes,warranty:data.warranty,warrantyByPest:data.warrantyByPest||{},warrantyMode:data.warrantyMode||"",notes:data.notes,workerId:aptWorker.id||logAppt?.workerId||null,workerName:data.workerName||aptWorker.name||workerObj.name,workerDocName:docNameOf(aptWorker.name?aptWorker:workerObj)||data.workerName||aptWorker.name||workerObj.name,workerLicense:data.workerLicense||aptWorker.licenseNum||workerObj.licenseNum||workerLicFor(data.workerName||aptWorker.name||workerObj.name,workers,execLogs).num||"",safetyText:data.safety,paymentDone:data.paymentDone,paymentNote:data.paymentNote,paymentMethod:data.paymentDone?(data.paymentMethod||""):"",paymentAmount:data.paymentDone?(data.paymentAmount||""):"",paymentStatus:data.paymentStatus||(data.paymentDone?"paid":"debt"),agreedPrice:data.agreedPrice||"",paymentDebt:data.paymentDebt||"",devices:(data.devices||[]).filter(d=>d.type),reentry:data.reentry||{},instructions:data.instructions||[],hasPets:!!data.hasPets,hasBaby:!!data.hasBaby,terms:(data.terms||[]).filter(t=>t&&(t.title||t.text)),place:data.place||null,pestLevels:data.pestLevels||{},monitor:data.monitor||{},monitorNote:data.monitorNote||"",exterminate:data.exterminate!==false,services:data.services||[],findings:data.findings||"",unit:data.unit||"",placePhone:data.placePhone||"",draft:!!data.draft,placeName:data.placeName||"",taxId:data.taxId||"",freeText:data.freeText||""};
     if(data.replacesId!=null&&!existing){ newLog.replacesId=data.replacesId; newLog.replaces=data.replaces||""; }
     ensureLogCustomer(newLog,customers,setCustomers);
     setExecLogs(ls=>existing?ls.map(l=>l.id===id?newLog:l):[newLog,...ls.map(l=>newLog.replacesId!=null&&String(l.id)===String(newLog.replacesId)?{...l,replacedBy:newLog.docNum,replacedAt:new Date().toISOString()}:l)]);
@@ -15959,7 +15970,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "330";
+const APP_BUILD = "331";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
