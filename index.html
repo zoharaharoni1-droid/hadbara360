@@ -3330,24 +3330,32 @@ async function transcribeAudio(blob){
 }
 // 📇 בחירת איש קשר מהטלפון (Chrome באנדרואיד) — בלי לצאת מהאפליקציה ובלי להפסיק הקלטה
 const canPickContact=()=>{ try{ return !!(navigator.contacts&&navigator.contacts.select&&window.isSecureContext); }catch(e){ return false; } };
-function ContactPickBtn({onPick}){
-  if(!canPickContact()) return null;
+const CPICK_WAYS=[{m:false,p:["name","tel"]},{m:true,p:["name","tel"]},{m:false,p:["tel"]},{m:true,p:["tel"]}];
+const telFromText=t=>{ const m=String(t||"").match(/(\+?972[\s-]?|0)(?:[\s-]?\d){8,9}/); if(!m) return ""; let d=m[0].replace(/[^\d+]/g,""); if(d.startsWith("+972")) d="0"+d.slice(4); else if(d.startsWith("972")) d="0"+d.slice(3); return d; };
+function ContactPickBtn({onPick,paste:withPaste=true}){
+  const cp=canPickContact(); if(!cp&&!withPaste) return null;
   const pick=async()=>{ try{
-      let props=["name","tel"]; try{ const sup=await navigator.contacts.getProperties(); props=props.filter(p=>sup.includes(p)); if(!props.length) props=["tel"]; }catch(_){}
-      // מצב הבחירה מתחלף בין ניסיונות: בגלקסי (אנדרואיד חדש) הבחירה עוברת דרך בוחר אנשי הקשר של המערכת ואז מסך האישור של כרום,
-      // ובחלק מהמכשירים רק אחד מהמצבים מחזיר נתונים. שומרים מה עבד ומשתמשים בו מעכשיו.
-      const ok=lsGet("h360_cpick_mode",""); const tryOrder=ok==="multi"?[true,false]:ok==="single"?[false,true]:[false,true];
-      const last=lsGet("h360_cpick_last",""); const multi=last===""?tryOrder[0]:(last==="multi"?false:true);
-      let res=null, err=null; try{ res=await navigator.contacts.select(props,{multiple:ok?ok==="multi":multi}); }catch(e2){ if(e2&&e2.name==="AbortError") throw e2; err=e2; }
-      const used=(ok?ok==="multi":multi)?"multi":"single";
+      let sup=null; try{ sup=await navigator.contacts.getProperties(); }catch(_){}
+      // בגלקסי (אנדרואיד חדש) הבחירה עוברת דרך בוחר המערכת ואז מסך האישור של כרום, ובחלק מהגרסאות כרום מחזיר רשימה ריקה.
+      // מנסים 4 דרכים לפי הסדר (אחת בכל לחיצה) וזוכרים את זו שעבדה.
+      const good=lsGet("h360_cpick_ok",null); const n=good!=null?good:(lsGet("h360_cpick_try",0)||0)%CPICK_WAYS.length; const w=CPICK_WAYS[n];
+      const props=sup?w.p.filter(x=>sup.includes(x)):w.p;
+      let res=null, err=null; try{ res=await navigator.contacts.select(props.length?props:["tel"],{multiple:w.m}); }catch(e2){ if(e2&&e2.name==="AbortError") throw e2; err=e2; }
       const c=(res||[]).find(x=>x&&((x.tel||[]).length||(x.name||[]).length));
-      if(!c){ lsSet("h360_cpick_last",used); if(ok) lsSet("h360_cpick_mode","");
-        let dbg=""; try{ dbg=(err?("שגיאה: "+(err.name||"")+" "+(err.message||"")):("תשובה: "+JSON.stringify(res).slice(0,120)))+" · "+used+" · "+props.join(",")+" · Chrome "+((navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1]||"?"); }catch(_){}
-        alert("לא התקבל איש קשר מהטלפון.\nלחץ שוב על 📇 — בפעם הבאה המערכת מנסה בדרך אחרת.\nבמסך 'רוצה לשתף' של כרום: השאר את 'מספרי טלפון' מסומן ב-V ולחץ 'בוצע'.\n\n(לבדיקה: "+dbg+")"); return; }
-      lsSet("h360_cpick_mode",used);
-      const name=String((c.name||[])[0]||"").trim(); let tel=String((c.tel||[]).find(t=>/\d{6}/.test(String(t).replace(/\D/g,"")))||(c.tel||[])[0]||"").replace(/[^\d+]/g,""); if(tel.startsWith("+972")) tel="0"+tel.slice(4); else if(tel.startsWith("972")) tel="0"+tel.slice(3);
+      if(!c){ lsSet("h360_cpick_ok",null); lsSet("h360_cpick_try",(n+1)%CPICK_WAYS.length);
+        let dbg=""; try{ dbg=(err?("שגיאה: "+(err.name||"")+" "+(err.message||"")):("תשובה: "+JSON.stringify(res).slice(0,120)))+" · דרך "+(n+1)+"/4 · Chrome "+((navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1]||"?"); }catch(_){}
+        alert("לא התקבל איש קשר מהטלפון (דרך "+(n+1)+" מתוך 4).\nלחיצה נוספת על 📇 תנסה את הדרך הבאה.\nאפשר גם: להעתיק את המספר באנשי הקשר וללחוץ '📋 הדבק מספר'.\n\n(לבדיקה: "+dbg+")"); return; }
+      lsSet("h360_cpick_ok",n);
+      const name=String((c.name||[])[0]||"").trim(); const tel=telFromText((c.tel||[]).find(t=>/\d{6}/.test(String(t).replace(/\D/g,"")))||(c.tel||[])[0]||"")||String((c.tel||[])[0]||"").replace(/[^\d+]/g,"");
       onPick({name,tel}); try{ showToast("✅ נוסף: "+[name,tel].filter(Boolean).join(" · ")); }catch(_){} }catch(e){ if(e&&e.name!=="AbortError") alert("לא הצלחתי לפתוח את אנשי הקשר ("+(e&&e.message||e)+")"); } };
-  return <button type="button" onClick={pick} style={{border:"1.5px solid #93c5fd",background:"#fff",color:"#1d4ed8",borderRadius:20,padding:"7px 14px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>📇 מאנשי הקשר</button>;
+  const paste=async()=>{ let t=""; try{ t=await navigator.clipboard.readText(); }catch(e){ alert("לא הצלחתי לקרוא את מה שהועתק. הדבק ידנית בשדה הטלפון (לחיצה ארוכה ← הדבק)."); return; }
+    const tel=telFromText(t); if(!tel){ alert("במה שהעתקת אין מספר טלפון.\nבאנשי הקשר: לחיצה ארוכה על המספר ← העתק, ואז חזור ולחץ שוב."); return; }
+    onPick({name:"",tel}); try{ showToast("✅ הודבק: "+tel); }catch(_){} };
+  const bs={border:"1.5px solid #93c5fd",background:"#fff",color:"#1d4ed8",borderRadius:20,padding:"7px 14px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"};
+  return <span style={{display:"inline-flex",gap:6,flexWrap:"wrap"}}>
+    {cp&&<button type="button" onClick={pick} style={bs}>📇 מאנשי הקשר</button>}
+    {withPaste&&<button type="button" onClick={paste} style={{...bs,border:"1.5px solid #86efac",color:"#166534"}}>📋 הדבק מספר</button>}
+  </span>;
 }
 const contactLine=({name,tel})=>[name?"איש קשר "+name:"",tel?"טלפון "+tel:""].filter(Boolean).join(" ");
 // 🎤 הקלטה עם תמלול "חי": כל משפט (בהפסקה קצרה בדיבור) נשלח לתמלול כבר בזמן ההקלטה,
@@ -4424,7 +4432,7 @@ function ExecLogForm({worker,prefillAppt,initialData,onPreview:onPreview0,worker
           :<ECF label="שם" req value={person} onChange={v=>idUpd({name:v})}/>}
         {sug.length>0&&<div style={{marginTop:4}}>{sug.map(c=><button key={c.id} type="button" onClick={()=>{ pickCust(c); showToast("✓ נבחר לקוח קיים — הפרטים מולאו"); }} style={EC.chip(false)}>👤 {custDocName(c)||c.name}{c.address?" · "+String(c.address).split(",")[0]:""}</button>)}</div>}
         <ECG><ECF label="טלפון" req value={f.phone} onChange={v=>idUpd({phone:v})} type="tel" im="tel"/><ECF label="טלפון נוסף" value={f.placePhone} onChange={v=>set("placePhone",v)} type="tel" im="tel" ph="משרד / מקום"/></ECG>
-        {canPickContact()&&<div style={{margin:"-2px 0 8px"}}><ContactPickBtn onPick={c=>{ if(!c.tel) return alert("לאיש הקשר הזה אין מספר טלפון"); idUpd(String(person||"").trim()||!c.name?{phone:c.tel}:{phone:c.tel,name:c.name}); }}/></div>}
+        {<div style={{margin:"-2px 0 8px"}}><ContactPickBtn onPick={c=>{ if(!c.tel) return alert("לאיש הקשר הזה אין מספר טלפון"); idUpd(String(person||"").trim()||!c.name?{phone:c.tel}:{phone:c.tel,name:c.name}); }}/></div>}
         <div style={{borderTop:"1px solid #eef2f7",margin:"8px 0 0"}}/>
         <ECG><ECF label="עיר" req value={sp.city} onChange={v=>setA("city",v)} list="el-cities" ph="התחילו להקליד…"/><ECF label="רחוב ומספר" req value={sp.street} onChange={v=>setA("street",v)} list="el-streets" ph="הרצל 12"/></ECG>
         <datalist id="el-cities">{elCities.map(c=><option key={c.code} value={c.name}/>)}</datalist><datalist id="el-streets">{elStreets.map(st=><option key={st} value={st+" "}/>)}</datalist>
@@ -6510,7 +6518,7 @@ function FreeNoteForm({prefill={},workers=[],customers=[],currentUser,onSave,onC
     <textarea ref={ta} value={txt} onChange={e=>setTxt(e.target.value)} rows={6} placeholder={"למשל: דיברתי עם רונית, הרצל 12 רמת גן, ג'וקים, 350, 0521234567, לחייג חצי שעה לפני"} style={{...fld,fontSize:16,resize:"vertical",marginBottom:6}}/>
     <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:8}}>
       <MicButton label="🎤 דבר" onText={add}/>
-      <ContactPickBtn onPick={c=>add(contactLine(c))}/>
+      <ContactPickBtn paste={false} onPick={c=>add(contactLine(c))}/>
     </div>
     {chips.length>0&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>{chips.map((c,i)=><span key={i} style={{background:"#f0fdf4",border:"1px solid #bbf7d0",borderRadius:20,padding:"3px 10px",fontSize:12}}>{c}</span>)}<span style={{fontSize:11,color:"#64748b",alignSelf:"center"}}>זוהה אוטומטית</span></div>}
     {(onConvert||onTask)&&<div style={{display:"flex",gap:8,marginBottom:4}}>
@@ -6862,7 +6870,7 @@ function QuickAddModal({workers,currentUser,customers,onClose,onSaveJob,onSaveTa
     <textarea value={txt} onChange={e=>{voice.current=false;setTxt(e.target.value);}} rows={5} placeholder={"למשל:\nפרעושים, נחמני 54 תל אביב קומת קרקע, 500 שח, 0528285665, מחר בין 10 ל12\n— או —\nמחר ב-9 לקחת צ'ק מוועד הבית בהרצל"} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1.5px solid "+CLR.border,fontSize:15,fontFamily:"inherit",lineHeight:1.5,resize:"vertical"}}/>
     <div style={{display:"flex",gap:8,margin:"8px 0 12px",flexWrap:"wrap"}}>
       <MicButton label="🎤 דבר" onText={t=>{voice.current=true;setTxt(x=>(x?x.replace(/\s+$/,"")+" ":"")+t);}}/>
-      <ContactPickBtn onPick={c=>setTxt(x=>(x?x.replace(/\s+$/,"")+(/[.,]$/.test(x.trim())?" ":", "):"")+contactLine(c))}/>
+      <ContactPickBtn paste={false} onPick={c=>setTxt(x=>(x?x.replace(/\s+$/,"")+(/[.,]$/.test(x.trim())?" ":", "):"")+contactLine(c))}/>
       <button type="button" onClick={paste} style={{border:"1.5px solid #86efac",background:"#fff",color:"#166534",borderRadius:20,padding:"7px 14px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>📥 הדבק מהלוח</button>
       {txt&&<button type="button" onClick={()=>{setTxt("");setKind(null);setOv({});fired.current=false;}} style={{border:"1px solid #e2e8f0",background:"#fff",color:"#64748b",borderRadius:20,padding:"7px 14px",fontSize:14,cursor:"pointer",fontFamily:"inherit"}}>נקה</button>}
     </div>
@@ -8346,7 +8354,7 @@ function SmartBox({parse,chips,onApply,hint,placeholder,contacts=false}){ const 
     <textarea value={txt} onChange={e=>setTxt(e.target.value)} rows={4} placeholder={placeholder} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1.5px solid "+border,fontSize:15,fontFamily:"inherit",resize:"vertical",direction:"rtl"}}/>
     <div style={{display:"flex",gap:8,marginTop:6,flexWrap:"wrap"}}>
       <MicButton label="🎤 דבר" onText={add}/>
-      {contacts&&<ContactPickBtn onPick={c=>add(contactLine(c))}/>}
+      {contacts&&<ContactPickBtn paste={false} onPick={c=>add(contactLine(c))}/>}
       {!txt&&<button type="button" onClick={async()=>{try{const t=await navigator.clipboard.readText();if(t)setTxt(t);}catch(e){alert("הדבק ידנית בתיבה (לחיצה ארוכה ← הדבק)");}}} style={pill}>📥 הדבק</button>}
       {txt&&<button type="button" onClick={()=>setTxt("")} style={{...pill,color:"#64748b",borderColor:"#e2e8f0"}}>נקה</button>}
     </div>
@@ -8425,7 +8433,7 @@ function IntakeTextBox({value,onChange,onFill,cityNames,custOnly,onContact}){
     <textarea value={value||""} onChange={e=>upd(e.target.value)} rows={4} placeholder={"למשל: יובל משווארמה שמש, 0521234567, הרצל 12 ראשון לציון, ג׳וקים במטבח, לבוא ביום שלישי בבוקר"} style={{width:"100%",boxSizing:"border-box",padding:"10px",borderRadius:10,border:"1px solid #86efac",fontSize:15,fontFamily:"inherit",resize:"vertical",background:"#fff"}}/>
     <div style={{display:"flex",gap:8,marginTop:6,flexWrap:"wrap",alignItems:"center"}}>
       <MicButton label="🎤 דבר" onText={add}/>
-      <ContactPickBtn onPick={c=>{ add(contactLine(c)); onContact&&onContact(c); }}/>
+      <ContactPickBtn paste={false} onPick={c=>{ add(contactLine(c)); onContact&&onContact(c); }}/>
       <button type="button" onClick={paste} style={{border:"1px solid #86efac",background:"#fff",color:"#166534",borderRadius:20,padding:"6px 14px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>📥 הדבק</button>
     </div>
     {res&&<div style={{marginTop:8}}>
@@ -8445,7 +8453,7 @@ function WAPasteBox({onApply,cityNames}){
     <SmartTitle right={<button type="button" onClick={()=>{setOpen(false);setTxt("");setRes(null);}} style={{border:"none",background:"none",fontSize:18,cursor:"pointer",color:"#64748b"}}>✕</button>}/>
     <textarea value={txt} onChange={e=>{setTxt(e.target.value);setRes(e.target.value.trim()?waParse(e.target.value,cityNames):null);}} rows={5} placeholder={"הדבק כאן את ההודעה, למשל:\nהדברת פרעושים, דירת 4 חדרים ללא חצר, קומת קרקע\n550 ש\"ח\nהרצל 12 רמת גן\n054-1234567\nמחר בין 8 ל-10"} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1.5px solid #86efac",fontSize:15,fontFamily:"inherit",lineHeight:1.5,resize:"vertical",background:"#fff"}}/>
     <div style={{display:"flex",gap:8,marginTop:6,flexWrap:"wrap"}}><MicButton label="🎤 דבר" onText={t2=>setTxt(x=>{const v=(x?x.replace(/\s+$/,"")+" ":"")+t2; setRes(waParse(v,cityNames)); return v;})}/>
-    <ContactPickBtn onPick={c=>setTxt(x=>{const v=(x?x.replace(/\s+$/,"")+(/[.,]$/.test(x.trim())?" ":", "):"")+contactLine(c); setRes(waParse(v,cityNames)); return v;})}/>
+    <ContactPickBtn paste={false} onPick={c=>setTxt(x=>{const v=(x?x.replace(/\s+$/,"")+(/[.,]$/.test(x.trim())?" ":", "):"")+contactLine(c); setRes(waParse(v,cityNames)); return v;})}/>
     {!txt&&<button type="button" onClick={paste} style={{border:"1px solid #86efac",background:"#fff",color:"#166534",borderRadius:20,padding:"6px 14px",fontSize:14,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>📥 הדבק מהלוח</button>}</div>
     {res&&<div style={{marginTop:8}}>
       <div style={{fontSize:13,color:"#166534",fontWeight:700,marginBottom:6}}>{res.found.length?"זיהיתי — בדוק ולחץ מלא:":"לא זיהיתי פרטים — נסה לכתוב כל פרט בשורה נפרדת"}</div>
@@ -8507,7 +8515,7 @@ function ClientIdentity({v,onChange,sharedHint="",customers=null,onPick=null,lin
       <button type="button" onClick={()=>set("kind","biz")} style={chip(biz)}>🏢 עסק / מוסד / ועד בית</button>
     </div>
     <G2><Inp label={biz?"שם איש הקשר *":"שם הלקוח *"} value={v.name||""} onChange={x=>set("name",x)} placeholder={biz?"למשל: יוסי":""}/><Inp label={biz?"טלפון איש הקשר *":"טלפון *"} value={v.phone||""} onChange={x=>set("phone",x)} placeholder="050-000-0000"/></G2>
-    {canPickContact()&&<div style={{marginTop:-4,marginBottom:10}}><ContactPickBtn onPick={c=>{ if(!c.tel) return alert("לאיש הקשר הזה אין מספר טלפון"); onChange({...v,phone:c.tel,name:String(v.name||"").trim()?v.name:(c.name||"")}); }}/></div>}
+    {<div style={{marginTop:-4,marginBottom:10}}><ContactPickBtn onPick={c=>{ if(!c.tel) return alert("לאיש הקשר הזה אין מספר טלפון"); onChange({...v,phone:c.tel,name:String(v.name||"").trim()?v.name:(c.name||"")}); }}/></div>}
     {customers&&onPick&&<CustSuggest customers={customers} q={v.name} onPick={onPick} off={linked}/>}
     {customers&&onPick&&String(v.phone||"").replace(/\D/g,"").length>=4&&<CustSuggest customers={customers} q={String(v.phone||"").replace(/\D/g,"")} onPick={onPick} off={linked} title="לקוח עם הטלפון הזה"/>}
     {biz&&<>
@@ -10867,7 +10875,7 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
         <Inp label="איש קשר" value={cx.contactName} onChange={v=>setCx(x=>({...x,contactName:v}))}/>
         <Inp label="כתובת" value={cx.address} onChange={v=>setCx(x=>({...x,address:v}))}/>
         <Inp label="טלפון" value={cx.phone} onChange={v=>setCx(x=>({...x,phone:v}))}/>
-        {canPickContact()&&<div style={{marginTop:-4,marginBottom:8}}><ContactPickBtn onPick={c=>{ if(c.tel) setCx(x=>({...x,phone:c.tel,name:x.name||c.name})); }}/></div>}
+        {<div style={{marginTop:-4,marginBottom:8}}><ContactPickBtn onPick={c=>{ if(c.tel) setCx(x=>({...x,phone:c.tel,name:x.name||c.name})); }}/></div>}
         <Inp label="אימייל" value={cx.email} onChange={v=>setCx(x=>({...x,email:v}))}/>
       </div>}
       {custAppts.length>0&&<div style={{marginTop:6}}><label style={lbl}>קשר לתור (לא חובה)</label>
@@ -15848,7 +15856,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "325";
+const APP_BUILD = "326";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
