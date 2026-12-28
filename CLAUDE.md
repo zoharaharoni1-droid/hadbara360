@@ -46,6 +46,7 @@ Phone (<900px) = clean, minimal (extra actions behind +, explanations only with 
 | Official numbering (v333) | `nextOfficialSeq` → rpc `next_doc_seq_once` with a request id kept in localStorage `h360_seqreq_<type>` until answered (lost answer = same number, no gap); falls back to `next_doc_seq` until `supabase/security_333.sql` is run |
 | Offline saves (v333) | `sw.js` must NOT queue or fake answers for writes; the only queue is `h360_pending_*` (`pendPush`). `rescueOldQueue` moves saves stuck in the old worker queue |
 | Escaping (v333) | every generator of printed HTML starts with `escDeep(...)`; new generators must do the same (or `esc`) |
+| Price calculator + phone price bar (v334) | `PricingCalculator` (engine `computeOrderDetails` untouched); on phone (`!useWide()`): type + rooms/floors stepper, everything else folded in one row (`cfgSum`), `CALC_COMMON` 6 pests + "עוד", bottom `PhoneBar` with 3 tiers, price, manual price, breakdown, apply. Desktop layout unchanged. Tab `calculator` in the menu (permission follows `neworder`). `PhoneBar` also in `OrderForm` (price + save); `DocModal` footer on phone = total + issue + ⋯. Sticky needs the page wrapper to be `overflowX:"clip"` on phone, not `hidden` |
 
 ## AI assistant (🎙️ עוזר)
 - Client (in `index.html`): `aiAssist` (calls the server), `aiNorm` (normalises + **zero-guessing guards**: `aiSaid`, `aiNumSaid`),

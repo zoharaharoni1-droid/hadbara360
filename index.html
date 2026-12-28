@@ -2747,9 +2747,10 @@ function h360CloseTop(){
     top.dispatchEvent(new MouseEvent("click",{bubbles:true})); return true;
   }catch(e){ return false; }
 }
+const VH100=(()=>{ try{ return CSS.supports("height","100dvh")?"100dvh":"100vh"; }catch(e){ return "100vh"; } })();
 function Modal({title,onClose,children,width=520}){
   return <div data-h360modal="1" style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:1000,display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"8px 8px 0",overflowY:"auto"}} onClick={onClose}>
-    <div style={{background:CLR.white,borderRadius:16,padding:"20px 16px",width,maxWidth:"100%",maxHeight:"calc(100vh - 16px)",overflow:"auto",direction:"rtl",marginBottom:8,flexShrink:0}} onClick={e=>e.stopPropagation()}>
+    <div style={{background:CLR.white,borderRadius:16,padding:"20px 16px",width,maxWidth:"100%",maxHeight:`calc(${VH100} - 16px)`,overflow:"auto",direction:"rtl",marginBottom:8,flexShrink:0}} onClick={e=>e.stopPropagation()}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
         <h2 style={{margin:0,color:CLR.primary,fontSize:18}}>{title}</h2>
         <button onClick={onClose} style={{background:"none",border:"none",fontSize:22,cursor:"pointer",color:CLR.muted}}>✕</button>
@@ -5323,7 +5324,7 @@ function ExecLogTab({currentUser,workers,appointments,setAppointments,execLogs,s
         : <div className="h360-grid">{curSeg==="wait"?cur.map(apptCard):cur.map(logCard)}</div>}
      </div>);
   return(
-    <div style={{background:"#f8fafc",minHeight:"100%",padding:20,direction:"rtl",fontFamily:"'Inter','Segoe UI',system-ui,sans-serif",color:"#0f172a",maxWidth:"100%",overflowX:"hidden"}}>
+    <div style={{background:"#f8fafc",minHeight:"100%",padding:20,direction:"rtl",fontFamily:"'Inter','Segoe UI',system-ui,sans-serif",color:"#0f172a",maxWidth:"100%",overflowX:window.innerWidth<900?"clip":"hidden"}}>
       {wide?<div style={{display:"grid",gridTemplateColumns:"minmax(0,1.15fr) minmax(0,1fr)",gap:20,alignItems:"start",maxWidth:1500,margin:"0 auto"}}>
         <div style={{background:"#fff",border:"1px solid #e2e8f0",borderRadius:14,padding:"14px 16px",position:"sticky",top:70,maxHeight:"calc(100vh - 90px)",overflowY:"auto"}}>
           <h2 style={{margin:"0 0 10px",fontSize:17,fontWeight:800}}>📋 יומן ביצוע חדש</h2>
@@ -5582,12 +5583,19 @@ function computeOrderDetails(tabsState, manualOverrides){
 }
 
 // ─── Full calculator UI (inline-styled, faithful behavior) ───
-function PricingCalculator({onApply,embedded=false,initialProperty={},externalState=null,setExternalState=null,initialCat=null}){
+// 📌 פס קבוע בתחתית המסך בטלפון (מחיר + פעולה). pad = הריפוד של המסגרת שבתוכה הוא יושב
+function PhoneBar({children,padX=0,padB=0}){ return <div data-phonebar="1" style={{position:"sticky",bottom:-padB,zIndex:30,margin:`10px ${-padX}px ${-padB}px`,padding:`8px ${Math.max(padX,8)}px calc(8px + env(safe-area-inset-bottom))`,background:"rgba(255,255,255,.98)",borderTop:"1px solid #cbd5e1",boxShadow:"0 -4px 14px rgba(15,23,42,.10)"}}>{children}</div>; }
+const CALC_COMMON=["am_roach","ger_roach","ants","fleas","rodents_indoor","rodents_outdoor"]; // 6 הנפוצים במחשבון בטלפון
+function CalcStep({label,value,min=0,onChange}){ const b={width:40,height:42,border:"none",background:"#f1f5f9",fontSize:20,fontWeight:800,cursor:"pointer",color:"#0f172a",fontFamily:"inherit"};
+  return <div><div style={{fontSize:12,color:CLR.muted,marginBottom:3,textAlign:"center"}}>{label}</div><div style={{display:"flex",alignItems:"center",border:"1px solid "+CLR.border,borderRadius:10,overflow:"hidden",background:"#fff"}}>
+    <button type="button" aria-label={"פחות "+label} onClick={()=>onChange(Math.max(min,(value||0)-1))} style={b}>−</button><b style={{width:34,textAlign:"center",fontSize:17}}>{value||0}</b><button type="button" aria-label={"עוד "+label} onClick={()=>onChange((value||0)+1)} style={b}>+</button></div></div>; }
+function PricingCalculator({onApply,embedded=false,initialProperty={},externalState=null,setExternalState=null,initialCat=null,onClear=null}){
   const [internalState,setInternalState]=useState(()=>{ const t=calcInitialTab(); if(initialProperty.type) t.type=initialProperty.type; if(initialProperty.rooms) t.rooms=initialProperty.rooms; if(initialProperty.floors) t.floors=initialProperty.floors; if(initialProperty.type==='בניין משותף'){t.yardType='included';t.sewers=5;} return {tab1:t}; });
   // If a parent passes externalState, use it (so selections persist across remounts)
   const tabsState = externalState || internalState;
-  const setTabsState = setExternalState || setInternalState;
-  const [activeTab,setActiveTab]=useState('tab1');
+  const setTabsState = setExternalState ? (fn=>setExternalState(p=>typeof fn==='function'?fn(p||internalState):fn)) : setInternalState;
+  const [activeTab0,setActiveTab]=useState('tab1'); const activeTab=tabsState[activeTab0]?activeTab0:Object.keys(tabsState)[0];
+  const phone=!useWide(); const [cfgOpen,setCfgOpen]=useState(false); const [catOpen,setCatOpen]=useState(false); const [common,setCommon]=useState(!initialCat); const [sumOpen,setSumOpen]=useState(false); const [editP,setEditP]=useState(false);
   const [activeCat,setActiveCat]=useState(()=>{ if(initialCat) return initialCat; try{ const t=(externalState||{}).tab1; const id=t&&(t.pests||[])[0]; const pd=id&&PEST_DATA.find(x=>x.id===id); return pd&&pd.category&&pd.category!=="base_packages"?pd.category:'insects'; }catch(_){ return 'insects'; } });
   const [tier,setTier]=useState('discount');
   const [multiDiscount,setMultiDiscount]=useState(0);
@@ -5638,7 +5646,10 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
     setNewApt({floor:'',aptNumber:'',pestType:'תיקנים/נמלים',customPestName:'',price:250});
   };
 
-  const catPests=PEST_DATA.filter(p=>p.category===activeCat&&p.id!=='apt_in_building');
+  const picked=T.pests||[];
+  const catPests=phone&&common?[...CALC_COMMON,...picked.filter(id=>!CALC_COMMON.includes(id))].map(id=>PEST_DATA.find(p=>p.id===id)).filter(p=>p&&p.id!=='apt_in_building'):PEST_DATA.filter(p=>p.category===activeCat&&p.id!=='apt_in_building');
+  const chgType=v=>setTabsState(p=>({...p,[activeTab]:{...p[activeTab],type:v,...(v==='בניין משותף'?{yardType:'included',sewers:5}:{yardType:'none',sewers:0})}}));
+  const cfgSum=[!T.applySurcharges&&"נקודתי, בלי תוספות",T.applySurcharges&&!isBuilding&&T.levels>1&&T.levels+" מפלסים",T.applySurcharges&&T.yardType==='included'&&"עם חצר",T.applySurcharges&&T.yardType==='only'&&"רק חצר / חוץ",T.applySurcharges&&T.sewers>0&&T.sewers+" ביובים",...(T.applySurcharges?(T.exclusions||[]).map(x=>"בלי "+x):[]),isBuilding&&(T.apartments||[]).length>0&&(T.apartments||[]).length+" דירות",T.customPrice>0&&(T.customName||"תוספת")+" ₪"+T.customPrice].filter(Boolean);
   const basePackages=PEST_DATA.filter(p=>p.category==='base_packages');
 
   const applyResult=()=>{
@@ -5672,7 +5683,38 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
   const chip=(active)=>({padding:"6px 12px",borderRadius:8,cursor:"pointer",fontSize:13,fontWeight:active?700:500,background:active?CLR.primary:CLR.surface,color:active?"#fff":CLR.muted,border:`1px solid ${active?CLR.primary:CLR.border}`});
   const numInput={width:"100%",padding:"7px 9px",borderRadius:8,border:`1px solid ${CLR.border}`,fontSize:14,boxSizing:"border-box",textAlign:"center"};
 
-  return <div style={{direction:"rtl",overflowX:"hidden",maxWidth:"100%"}}>
+  const breakdown=<>
+    {/* Breakdown */}
+    {order.items.length>0&&<div style={{background:CLR.surface,borderRadius:10,padding:"12px 16px",marginBottom:12}}>
+      {order.items.map((it,i)=>(
+        <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"3px 0",color:it.isSurcharge?CLR.muted:"#111"}}>
+          <span>{it.isSurcharge?"↳ ":""}{it.name}{it.itemDetails||""} {it.comboBadge?<span style={{fontSize:10,background:CLR.accent+"33",color:"#92400e",padding:"1px 6px",borderRadius:10,marginRight:4}}>{it.comboBadge}</span>:null}</span>
+          <span style={{fontWeight:600}}>₪{it[tierKey]}</span>
+        </div>
+      ))}
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8,paddingTop:8,borderTop:`1px solid ${CLR.border}`}}>
+        <span style={{fontSize:13,color:CLR.muted}}>הנחת ריבוי שירותים (₪):</span>
+        <input type="number" value={multiDiscount} onChange={e=>setMultiDiscount(Math.max(0,parseInt(e.target.value)||0))} style={{...numInput,width:80}}/>
+      </div>
+    </div>}
+
+    {/* Per-property breakdown (when multiple properties) */}
+    {Object.keys(order.groupedItems).filter(t=>order.groupedItems[t].items.length>0).length>1&&<div style={{background:"#fff",border:`1px solid ${CLR.border}`,borderRadius:10,padding:"12px 16px",marginBottom:12}}>
+      <div style={{fontSize:12,fontWeight:700,color:CLR.primary,marginBottom:8}}>📋 פירוט לפי נכס</div>
+      {Object.keys(order.groupedItems).map((t,i)=>{
+        const g=order.groupedItems[t]; if(g.items.length===0) return null;
+        const sub=g.subtotals[totalKey];
+        const tName=tabsState[t]?.type||"נכס";
+        return <div key={t} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"4px 0",borderBottom:`1px solid ${CLR.surface}`}}>
+          <span>נכס {i+1}: {tName}</span><span style={{fontWeight:600}}>₪{sub}</span>
+        </div>;
+      })}
+      {multiDiscount>0&&<div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:CLR.danger,padding:"4px 0"}}><span>הנחת ריבוי שירותים</span><span>−₪{multiDiscount}</span></div>}
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:14,fontWeight:700,color:CLR.primary,paddingTop:6,marginTop:2,borderTop:`1px solid ${CLR.border}`}}><span>סה"כ כולל</span><span>₪{grand}</span></div>
+    </div>}
+
+  </>;
+  return <div style={{direction:"rtl",overflowX:phone?"clip":"hidden",maxWidth:"100%"}}>
     {/* Property tabs */}
     <div style={{display:"flex",gap:8,marginBottom:12,flexWrap:"wrap",alignItems:"center"}}>
       {Object.keys(tabsState).map((tk,i)=>(
@@ -5687,14 +5729,25 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
     </div>
 
     {/* Property config */}
-    <div style={{background:CLR.surface,borderRadius:10,padding:"14px 16px",marginBottom:14}}>
+    <div style={{background:CLR.surface,borderRadius:10,padding:phone?"10px":"14px 16px",marginBottom:phone?10:14}}>
+      {phone&&<>
+        <div style={{display:"flex",gap:8,alignItems:"end"}}>
+          <div style={{flex:1,minWidth:0}}><div style={{fontSize:12,color:CLR.muted,marginBottom:3}}>סוג נכס</div>
+            <select value={T.type} onChange={e=>chgType(e.target.value)} style={{...numInput,textAlign:"right",fontWeight:700,fontSize:16,height:44,background:"#fff"}}>{CALC_PROPERTY_TYPES.map(pt=><option key={pt} value={pt}>{pt}</option>)}</select></div>
+          {T.applySurcharges&&!isYardOnly&&(isBuilding?<CalcStep label="קומות" min={1} value={T.floors} onChange={v=>setTab('floors',v)}/>:<CalcStep label="חדרים" value={T.rooms} onChange={v=>setTab('rooms',v)}/>)}
+        </div>
+        <button type="button" onClick={()=>setCfgOpen(x=>!x)} style={{width:"100%",marginTop:8,minHeight:42,display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,background:"#fff",border:"1px solid "+CLR.border,borderRadius:10,padding:"6px 12px",fontSize:14,fontWeight:700,color:"#334155",cursor:"pointer",fontFamily:"inherit",textAlign:"right"}}>
+          <span>{cfgSum.length?cfgSum.join(" · "):"＋ חצר, ביובים ותוספות"}</span><span style={{color:CLR.muted}}>{cfgOpen?"▴":"▾"}</span></button>
+        {cfgOpen&&<div style={{height:10}}/>}
+      </>}
+      {(!phone||cfgOpen)&&<>
       <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"end",marginBottom:10}}>
-        <div style={{flex:"1 1 160px"}}>
+        {!phone&&<div style={{flex:"1 1 160px"}}>
           <label style={{fontSize:12,color:CLR.muted,display:"block",marginBottom:4}}>סוג נכס</label>
           <select value={T.type} onChange={e=>{const v=e.target.value;setTab('type',v);if(v==='בניין משותף'){setTimeout(()=>{setTabsState(p=>({...p,[activeTab]:{...p[activeTab],type:v,yardType:'included',sewers:5}}));},0);}else{setTimeout(()=>{setTabsState(p=>({...p,[activeTab]:{...p[activeTab],type:v,yardType:'none',sewers:0}}));},0);}}} style={{...numInput,textAlign:"right",fontWeight:600}}>
             {CALC_PROPERTY_TYPES.map(pt=><option key={pt} value={pt}>{pt}</option>)}
           </select>
-        </div>
+        </div>}
         <button type="button" onClick={()=>setTab('applySurcharges',!T.applySurcharges)} style={{padding:"9px 14px",borderRadius:8,cursor:"pointer",fontSize:12,fontWeight:700,border:"none",background:T.applySurcharges?"#16a34a":"#cbd5e1",color:T.applySurcharges?"#fff":"#475569"}}>
           {T.applySurcharges?"✅ תוספות פעילות":"❌ כבויות (נקודתי)"}
         </button>
@@ -5702,12 +5755,12 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
 
       {T.applySurcharges&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(110px,1fr))",gap:10}}>
         {!isBuilding&&<>
-          <div><label style={{fontSize:11,color:CLR.muted,display:"block",marginBottom:3,textAlign:"center"}}>חדרים</label>
-            <input type="number" min={0} value={T.rooms} onChange={e=>setTab('rooms',parseInt(e.target.value)||0)} style={numInput}/></div>
+          {!phone&&<div><label style={{fontSize:11,color:CLR.muted,display:"block",marginBottom:3,textAlign:"center"}}>חדרים</label>
+            <input type="number" min={0} value={T.rooms} onChange={e=>setTab('rooms',parseInt(e.target.value)||0)} style={numInput}/></div>}
           <div><label style={{fontSize:11,color:CLR.muted,display:"block",marginBottom:3,textAlign:"center"}}>מפלסים</label>
             <input type="number" min={0} value={T.levels} onChange={e=>setTab('levels',parseInt(e.target.value)||0)} style={numInput}/></div>
         </>}
-        {isBuilding&&<div style={{gridColumn:"span 2"}}><label style={{fontSize:11,color:CLR.muted,display:"block",marginBottom:3,textAlign:"center"}}>קומות בבניין</label>
+        {isBuilding&&!phone&&<div style={{gridColumn:"span 2"}}><label style={{fontSize:11,color:CLR.muted,display:"block",marginBottom:3,textAlign:"center"}}>קומות בבניין</label>
           <input type="number" min={1} value={T.floors} onChange={e=>setTab('floors',parseInt(e.target.value)||1)} style={numInput}/></div>}
         <div><label style={{fontSize:11,color:CLR.muted,display:"block",marginBottom:3,textAlign:"center"}}>הדברת חצר</label>
           <select value={T.yardType} onChange={e=>{const v=e.target.value;setTab('yardType',v);if(v==='none')setTab('yardExtra',0);else if(v==='only'){setTab('rooms',0);setTab('levels',0);setTab('sewers',Math.max(3,T.sewers));}}} style={numInput}>
@@ -5758,30 +5811,33 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
         <input placeholder="תוספת מיוחדת (מחסן, יח' דיור)..." value={T.customName} onChange={e=>setTab('customName',e.target.value)} style={{...numInput,textAlign:"right",flex:2}}/>
         <input type="number" placeholder="₪" value={T.customPrice} onChange={e=>setTab('customPrice',e.target.value)} style={{...numInput,flex:1}}/>
       </div>
+      </>}
     </div>
 
     {/* Category chips */}
-    <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
+    {(!phone||catOpen)&&<div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:12}}>
+      {phone&&<button type="button" onClick={()=>{setCommon(true);setCatOpen(false);}} style={{...chip(common),minHeight:40}}>⭐ נפוצים</button>}
       {Object.values(CALC_CATEGORIES).map(c=>{
         const cnt=(T.pests||[]).filter(id=>PEST_DATA.find(p=>p.id===id)?.category===c.id).length;
-        return <button key={c.id} type="button" onClick={()=>setActiveCat(c.id)} style={{...chip(activeCat===c.id),display:"flex",alignItems:"center",gap:5}}>
+        return <button key={c.id} type="button" onClick={()=>{setActiveCat(c.id);setCommon(false);}} style={{...chip(activeCat===c.id&&!(phone&&common)),...(phone?{minHeight:40}:{}),display:"flex",alignItems:"center",gap:5}}>
           <span>{c.icon}</span>{c.title}{cnt>0&&<span style={{background:CLR.danger,color:"#fff",borderRadius:"50%",width:18,height:18,fontSize:11,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{cnt}</span>}
         </button>;
       })}
-    </div>
+    </div>}
 
     {/* Pest list — compact grid */}
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(120px,1fr))",gap:8,marginBottom:14}}>
+    <div style={{display:"grid",gridTemplateColumns:phone?"1fr 1fr":"repeat(auto-fill,minmax(120px,1fr))",gridAutoFlow:phone?"dense":"row",gap:8,marginBottom:phone?10:14}}>
       {catPests.map(pest=>{
         const on=(T.pests||[]).includes(pest.id);
-        return <div key={pest.id} style={{position:"relative"}}>
+        const itm=on&&phone?order.items.find(x=>x.uniqueId===activeTab+"_"+pest.id):null;
+        return <div key={pest.id} style={{position:"relative",...(on&&phone?{gridColumn:"1 / -1"}:{})}}>
           <div onClick={()=>togglePest(pest.id)}
             style={{border:`2px solid ${on?CLR.primary:CLR.border}`,borderRadius:10,padding:"8px 10px",background:on?CLR.primaryLight:"#fff",cursor:"pointer",userSelect:"none",minHeight:56,display:"flex",flexDirection:"column",justifyContent:"center"}}>
             <div style={{display:"flex",alignItems:"center",gap:6}}>
               <span style={{fontSize:14,flexShrink:0}}>{on?"✅":"⬜"}</span>
-              <span style={{fontWeight:600,fontSize:13,lineHeight:1.2}}>{pest.name}</span>
+              <span style={{fontWeight:phone?700:600,fontSize:phone?14.5:13,lineHeight:1.2,flex:1}}>{pest.name}</span>{itm&&<b style={{fontSize:16,color:CLR.primary}}>₪{itm[tierKey]}</b>}
             </div>
-            {pest.info&&<div style={{fontSize:10,color:CLR.muted,marginTop:3,lineHeight:1.2}}>{pest.info.slice(0,40)}{pest.info.length>40?"...":""}</div>}
+            {pest.info&&!phone&&<div style={{fontSize:10,color:CLR.muted,marginTop:3,lineHeight:1.2}}>{pest.info.slice(0,40)}{pest.info.length>40?"...":""}</div>}
           {on&&<div style={{marginTop:8,display:"flex",flexWrap:"wrap",gap:8,alignItems:"center"}}>
             {pest.isCustom&&<input type="number" placeholder={pest.customLabel||"מחיר ₪"} value={T.customPrices[pest.id]||""} onChange={e=>setCustomPrice(pest.id,e.target.value)} onClick={e=>e.stopPropagation()} style={{...numInput,width:140}}/>}
             {pest.isFreeTextName&&<input placeholder="שם השירות" value={T.customPestNames[pest.id]||""} onChange={e=>setCustomName(pest.id,e.target.value)} onClick={e=>e.stopPropagation()} style={{...numInput,textAlign:"right",width:160}}/>}
@@ -5789,6 +5845,7 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
             {pest.isAmRoach&&<select value={T.pestScopes[pest.id]||'regular'} onChange={e=>setScope(pest.id,e.target.value)} onClick={e=>e.stopPropagation()} style={{...numInput,textAlign:"right",width:170}}>
               <option value="regular">טיפול רגיל (כל הבית)</option><option value="sewers_only">ביובים בלבד</option><option value="other_only">אזור ספציפי בלבד</option>
             </select>}
+            {pest.isAmRoach&&T.pestScopes[pest.id]==='sewers_only'&&<span style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:CLR.muted}}>פתחי ביוב:<input type="number" min={1} value={T.itemCounts[pest.id]||1} onChange={e=>setCount(pest.id,parseInt(e.target.value)||1)} onClick={e=>e.stopPropagation()} style={{...numInput,width:60}}/></span>}
             {pest.isCarcass&&<>
               <select value={T.carcassType} onChange={e=>setTab('carcassType',e.target.value)} onClick={e=>e.stopPropagation()} style={{...numInput,textAlign:"right",width:130}}>
                 <option value="">סוג פגר</option><option value="יונה/עכבר">יונה/עכבר</option><option value="חולדה">חולדה (+50)</option><option value="חתול">חתול (+150)</option><option value="כלב">כלב (+250)</option>
@@ -5800,8 +5857,8 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
           {on&&!pest.isCustom&&<div style={{marginTop:8}}>
             <div className="h360-hint" style={{fontSize:11,color:CLR.muted,marginBottom:4}}>תוספת רמת נגיעות / גודל חריג / בעיית גישה (₪):</div>
             <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
-              <input type="number" value={T.extras[pest.id]||""} onChange={e=>setExtra(pest.id,e.target.value)} onClick={e=>e.stopPropagation()} placeholder="0" style={{...numInput,width:70}}/>
-              {[25,50,100].map(amt=><button key={amt} type="button" onClick={e=>{e.stopPropagation();addExtra(pest.id,amt);}} style={{padding:"5px 10px",borderRadius:8,border:`1px solid ${CLR.border}`,background:"#fff",cursor:"pointer",fontSize:12,fontWeight:600,color:CLR.muted}}>+{amt}₪</button>)}
+              <input type="number" value={T.extras[pest.id]||""} onChange={e=>setExtra(pest.id,e.target.value)} onClick={e=>e.stopPropagation()} placeholder={phone?"תוספת":"0"} style={{...numInput,width:70}}/>
+              {[25,50,100].map(amt=><button key={amt} type="button" onClick={e=>{e.stopPropagation();addExtra(pest.id,amt);}} style={{padding:phone?"9px 8px":"5px 10px",borderRadius:8,border:`1px solid ${CLR.border}`,background:"#fff",cursor:"pointer",fontSize:phone?14:12,fontWeight:600,color:CLR.muted}}>+{amt}₪</button>)}
             </div>
           </div>}
           {/* Client guidance */}
@@ -5823,8 +5880,10 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
       })}
     </div>
 
+    {phone&&!catOpen&&<button type="button" onClick={()=>setCatOpen(true)} style={{width:"100%",minHeight:44,marginBottom:10,border:"1.5px dashed "+CLR.primary,background:"#fff",color:CLR.primary,borderRadius:10,fontSize:14.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>＋ עוד מזיקים ושירותים</button>}
+
     {/* Manual price override — the displayed price IS the final price */}
-    <div style={{background:"#fff",border:`1px solid #d1d5db`,borderRadius:10,padding:"12px 16px",marginBottom:14}}>
+    {!phone&&<div style={{background:"#fff",border:`1px solid #d1d5db`,borderRadius:10,padding:"12px 16px",marginBottom:14}}>
       <div style={{fontSize:12,fontWeight:700,color:CLR.primary,marginBottom:8}}>✏️ עריכת מחיר סופי</div>
       <div style={{display:"flex",gap:6,alignItems:"center"}}>
         <div style={{flex:1}}>
@@ -5841,58 +5900,47 @@ function PricingCalculator({onApply,embedded=false,initialProperty={},externalSt
           </button>
         ))}
       </div>
-    </div>
-
-    {/* Breakdown */}
-    {order.items.length>0&&<div style={{background:CLR.surface,borderRadius:10,padding:"12px 16px",marginBottom:12}}>
-      {order.items.map((it,i)=>(
-        <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"3px 0",color:it.isSurcharge?CLR.muted:"#111"}}>
-          <span>{it.isSurcharge?"↳ ":""}{it.name}{it.itemDetails||""} {it.comboBadge?<span style={{fontSize:10,background:CLR.accent+"33",color:"#92400e",padding:"1px 6px",borderRadius:10,marginRight:4}}>{it.comboBadge}</span>:null}</span>
-          <span style={{fontWeight:600}}>₪{it[tierKey]}</span>
-        </div>
-      ))}
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8,paddingTop:8,borderTop:`1px solid ${CLR.border}`}}>
-        <span style={{fontSize:13,color:CLR.muted}}>הנחת ריבוי שירותים (₪):</span>
-        <input type="number" value={multiDiscount} onChange={e=>setMultiDiscount(Math.max(0,parseInt(e.target.value)||0))} style={{...numInput,width:80}}/>
-      </div>
     </div>}
 
-    {/* Per-property breakdown (when multiple properties) */}
-    {Object.keys(order.groupedItems).filter(t=>order.groupedItems[t].items.length>0).length>1&&<div style={{background:"#fff",border:`1px solid ${CLR.border}`,borderRadius:10,padding:"12px 16px",marginBottom:12}}>
-      <div style={{fontSize:12,fontWeight:700,color:CLR.primary,marginBottom:8}}>📋 פירוט לפי נכס</div>
-      {Object.keys(order.groupedItems).map((t,i)=>{
-        const g=order.groupedItems[t]; if(g.items.length===0) return null;
-        const sub=g.subtotals[totalKey];
-        const tName=tabsState[t]?.type||"נכס";
-        return <div key={t} style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"4px 0",borderBottom:`1px solid ${CLR.surface}`}}>
-          <span>נכס {i+1}: {tName}</span><span style={{fontWeight:600}}>₪{sub}</span>
-        </div>;
-      })}
-      {multiDiscount>0&&<div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:CLR.danger,padding:"4px 0"}}><span>הנחת ריבוי שירותים</span><span>−₪{multiDiscount}</span></div>}
-      <div style={{display:"flex",justifyContent:"space-between",fontSize:14,fontWeight:700,color:CLR.primary,paddingTop:6,marginTop:2,borderTop:`1px solid ${CLR.border}`}}><span>סה"כ כולל</span><span>₪{grand}</span></div>
-    </div>}
+    {!phone&&breakdown}
 
     {/* Total — the displayed price IS the final price; VAT is extracted from within it */}
-    <div style={{background:CLR.primaryLight,borderRadius:12,padding:"14px 18px",marginBottom:14}}>
+    {!phone&&<div style={{background:CLR.primaryLight,borderRadius:12,padding:"14px 18px",marginBottom:14}}>
       <div style={{display:"flex",justifyContent:"space-between",fontSize:18,fontWeight:700,color:CLR.primary,marginBottom:6}}><span>💰 מחיר סופי ללקוח</span><span>₪{grand}</span></div>
       <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:CLR.muted,borderTop:`1px solid ${CLR.border}`,paddingTop:8}}><span>מתוכו לפני מע"מ</span><span>₪{beforeVat}</span></div>
       <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:CLR.muted,marginTop:2}}><span>מתוכו מע"מ 18% (לספיגה)</span><span>₪{vatIncluded}</span></div>
-    </div>
+    </div>}
 
-    {onApply&&<Btn full onClick={applyResult} disabled={order.totalItemsCount===0}>✅ החל מחיר זה על ההזמנה (₪{grand})</Btn>}
+    {!phone&&onApply&&<Btn full onClick={applyResult} disabled={order.totalItemsCount===0}>✅ החל מחיר זה על ההזמנה (₪{grand})</Btn>}
+    {/* 📱 בטלפון: המחיר תמיד מול העיניים */}
+    {phone&&<PhoneBar padX={16} padB={onApply?20:12}>
+      {sumOpen&&order.items.length>0&&<div style={{maxHeight:"42vh",overflowY:"auto",marginBottom:6}}>{breakdown}
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:13,color:CLR.muted,padding:"0 4px 6px"}}><span>לפני מע״מ ₪{beforeVat}</span><span>מע״מ 18% ₪{vatIncluded}</span></div></div>}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6,marginBottom:8}}>{[["regular","רגיל"],["discount","מבצע"],["special","מיוחד"]].map(([t,l])=>{ const on=tier===t&&manualPrice===null; return <button key={t} type="button" onClick={()=>{setTier(t);setManualPrice(null);setEditP(false);}} style={{minHeight:40,borderRadius:10,border:"1.5px solid "+(on?CLR.primary:CLR.border),background:on?CLR.primaryLight:"#fff",color:on?CLR.primary:"#475569",fontWeight:700,fontSize:13.5,cursor:"pointer",fontFamily:"inherit"}}>{l} ₪{Math.max(0,order.totals[t]-multiDiscount)}</button>; })}</div>
+      <div style={{display:"flex",alignItems:"center",gap:8}}>
+        <div style={{flex:1,minWidth:0}}>
+          {editP?<div style={{display:"flex",gap:6,alignItems:"center"}}><input autoFocus type="number" inputMode="numeric" aria-label="מחיר ידני" value={manualPrice!==null?(manualPrice||""):""} placeholder={String(autoGrand)} onChange={e=>setManualPrice(e.target.value===""?null:Math.max(0,parseInt(e.target.value)||0))} onKeyDown={e=>{ if(e.key==="Enter") setEditP(false); }} style={{width:110,height:44,borderRadius:10,border:"2px solid "+CLR.primary,fontSize:20,fontWeight:800,textAlign:"center",boxSizing:"border-box"}}/><button type="button" onClick={()=>setEditP(false)} style={{height:44,padding:"0 14px",borderRadius:10,border:"none",background:CLR.primaryLight,color:CLR.primary,fontWeight:800,fontSize:15,cursor:"pointer",fontFamily:"inherit"}}>✓</button></div>
+          :<button type="button" onClick={()=>setEditP(true)} title="שינוי מחיר ידני" style={{border:"none",background:"none",padding:0,cursor:"pointer",fontFamily:"inherit",textAlign:"right",minHeight:32}}><b data-calcprice="1" style={{fontSize:26,color:CLR.primary}}>₪{grand}</b> <span style={{fontSize:15}}>✏️</span></button>}
+          {manualPrice!==null&&!editP?<button type="button" onClick={()=>setManualPrice(null)} style={{display:"block",border:"none",background:"none",padding:"4px 0",color:"#b45309",fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>מחיר ידני · ↺ חזרה ל-₪{autoGrand}</button>
+          :!editP&&<button type="button" disabled={!order.items.length} onClick={()=>setSumOpen(x=>!x)} style={{display:"block",border:"none",background:"none",padding:"4px 0",color:order.items.length?"#0369a1":CLR.muted,fontSize:13,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>{order.items.length?(sumOpen?"▾ סגור פירוט":"▴ פירוט המחיר"):"בחר מזיק"}</button>}
+        </div>
+        {onApply?<button type="button" onClick={applyResult} disabled={order.totalItemsCount===0} style={{minHeight:50,padding:"0 18px",borderRadius:12,border:"none",background:order.totalItemsCount?CLR.primary:"#cbd5e1",color:"#fff",fontSize:16,fontWeight:800,cursor:"pointer",fontFamily:"inherit"}}>✅ החל על ההזמנה</button>
+        :<button type="button" onClick={onClear} style={{minHeight:46,padding:"0 16px",borderRadius:12,border:"1px solid #fecaca",background:"#fff",color:"#b91c1c",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>↺ נקה</button>}
+      </div>
+    </PhoneBar>}
   </div>;
 }
 
 function CalculatorPage(){
-  const [calcState,setCalcState]=useLS("calcPageState",null);
+  const [calcState,setCalcState]=useLS("calcPageState",null); const phone=!useWide(); const [n,setN]=useState(0); const clear=()=>{ setCalcState(null); setN(x=>x+1); };
   return <div style={{maxWidth:920,margin:"0 auto"}}>
-    <div style={{background:CLR.white,border:`1px solid ${CLR.border}`,borderRadius:12,padding:"24px 28px"}}>
+    <div style={{background:CLR.white,border:`1px solid ${CLR.border}`,borderRadius:12,padding:phone?"12px 16px":"24px 28px"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
         <h2 style={{color:CLR.primary,fontSize:18,margin:0}}>🧮 מחשבון תמחור הדברה</h2>
-        {calcState&&<button onClick={()=>setCalcState(null)} style={{background:"#fee2e2",color:"#dc2626",border:"none",borderRadius:6,padding:"5px 12px",fontSize:12,cursor:"pointer",fontWeight:600}}>↺ נקה מחשבון</button>}
+        {calcState&&!phone&&<button onClick={clear} style={{background:"#fee2e2",color:"#dc2626",border:"none",borderRadius:6,padding:"5px 12px",fontSize:12,cursor:"pointer",fontWeight:600}}>↺ נקה מחשבון</button>}
       </div>
       <p className="h360-hint" style={{color:CLR.muted,fontSize:13,margin:"0 0 20px"}}>מנוע התמחור המלא: בחר נכסים, שירותים, שילובים והחרגות. המחיר מחושב אוטומטית עם כל ההנחות.</p>
-      <PricingCalculator externalState={calcState} setExternalState={setCalcState}/>
+      <PricingCalculator key={n} externalState={calcState} setExternalState={setCalcState} onClear={clear}/>
     </div>
   </div>;
 }
@@ -8693,7 +8741,8 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
     setF(x=>({...x,prefDate:pick.date,allDay:false,timeFrom:pick.time,timeTo:TIME_SLOTS.includes(to)?to:x.timeTo}));
     if(pick.workerId!=null&&pick.workerId!==""){ setSchedWorker(String(pick.workerId)); setDoSchedule(true); }
   },[pick&&pick.n]);
-  const [showCalc,setShowCalc]=useState(false);
+  const [showCalc,setShowCalc]=useState(false); const phoneO=!useWide();
+  const openCalc=()=>{ if(!calcState) setCalcState({tab1:orderCalcTab(f,allPests(),false).tab}); setShowCalc(true); };
   const [calcState,setCalcState]=useState(draft0?draft0.calcState||null:null); // persists calculator selections across opens
   const [quote,setQuote]=useState(draft0?draft0.quote||null:null); // {properties:[...], total} for client proposal
   const draftEmpty=!((f.name&&f.name!=="לא צוין")||f.phone||f.street||f.city||(f.pests||[]).length||f.notes||f.price||f.email);
@@ -8996,13 +9045,7 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
         <label style={{fontSize:13,color:CLR.muted,display:"block",marginBottom:4}}>מחיר סופי שסוכם (₪)</label>
         <div style={{display:"flex",gap:6}}>
           <input type="number" value={f.price} onChange={e=>set("price",e.target.value)} placeholder="מחיר שסוכם..." style={{flex:1,padding:"9px 12px",borderRadius:8,border:`1px solid #d1d5db`,fontSize:14,background:"#f9fafb",boxSizing:"border-box"}}/>
-          <button type="button" onClick={()=>{
-            if(!calcState){
-              const t=orderCalcTab(f,allPests(),false).tab;
-              setCalcState({tab1:t});
-            }
-            setShowCalc(true);
-          }} style={{background:CLR.accent,color:"#fff",border:"none",borderRadius:8,padding:"0 12px",cursor:"pointer",fontSize:18}} title="מחשבון מחיר">🧮</button>
+          <button type="button" onClick={openCalc} style={{background:CLR.accent,color:"#fff",border:"none",borderRadius:8,padding:"0 12px",cursor:"pointer",fontSize:18}} title="מחשבון מחיר">🧮</button>
         </div>
         {!(quote&&quote.total)&&<OrderCalcHint f={f} pests={allPests()} onPick={v=>set("price",String(v))}/>}
       </div>
@@ -9089,7 +9132,7 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
     </div>}
 
     <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-      <Btn full onClick={save}>{custOnly?"✅ שמור לקוח":initialAppt?"💾 שמור שינויים בתור":doSchedule?("✅ שמור ושגר ל"+((workers.find(w=>String(w.id)===String(schedWorker))||{}).name||"מדביר")):"✅ שמור תיק הדברה"}</Btn>
+      {(custOnly||!phoneO)&&<Btn full onClick={save}>{custOnly?"✅ שמור לקוח":initialAppt?"💾 שמור שינויים בתור":doSchedule?("✅ שמור ושגר ל"+((workers.find(w=>String(w.id)===String(schedWorker))||{}).name||"מדביר")):"✅ שמור תיק הדברה"}</Btn>}
       {!custOnly&&<Btn v="secondary" onClick={()=>{
         if(!f.name||!f.phone) return alert("צריך שם וטלפון של הלקוח");
         if(allPests().length===0) return alert("צריך לבחור לפחות מזיק אחד");
@@ -9101,6 +9144,10 @@ function OrderForm({workers,customers=[],onSave,onSchedule,onDone,onCancel,showG
       }} style={{background:"#eff6ff",color:"#1e40af",border:"1px solid #93c5fd",whiteSpace:"nowrap"}}>📋 שלח רק הנחיות לפני / בזמן / אחרי</Btn>}
       {onCancel&&<Btn v="ghost" full onClick={onCancel}>ביטול</Btn>}
     </div>
+    {!custOnly&&phoneO&&<PhoneBar><div style={{display:"flex",alignItems:"center",gap:8}}>
+      <button type="button" onClick={openCalc} title="פתיחת המחשבון" style={{border:"1px solid "+CLR.border,background:"#fff",borderRadius:12,minHeight:48,padding:"2px 12px",cursor:"pointer",fontFamily:"inherit",textAlign:"right",flexShrink:0}}><div style={{fontSize:11.5,color:CLR.muted}}>🧮 מחיר</div><b style={{fontSize:18,color:f.price?CLR.primary:"#94a3b8"}}>{f.price?"₪"+f.price:"חשב"}</b></button>
+      <button type="button" onClick={save} style={{flex:1,minHeight:48,border:"none",borderRadius:12,background:CLR.primary,color:"#fff",fontSize:15.5,fontWeight:800,cursor:"pointer",fontFamily:"inherit",padding:"4px 8px"}}>{custOnly?"✅ שמור לקוח":initialAppt?"💾 שמור שינויים בתור":doSchedule?("✅ שמור ושגר ל"+((workers.find(w=>String(w.id)===String(schedWorker))||{}).name||"מדביר")):"✅ שמור תיק הדברה"}</button>
+    </div></PhoneBar>}
     {showExistingSearch&&<ExistingCustomerSearch customers={customers||[]} onClose={()=>setShowExistingSearch(false)} onSelect={c=>{ pickExisting(c);
       setShowExistingSearch(false);
     }}/>}
@@ -9521,6 +9568,7 @@ function permOf(u,id){
   if(!u||!u.role) return true;
   if(u.role==="מנהל"||id==="settings") return true;
   if(id==="debts") return permOf(u,"invoices")===true;
+  if(id==="calculator") return permOf(u,"neworder")===true;
   if(id==="aihist"||id==="logtpl"||id==="instrblk") return permOf(u,"execlog")===true;
   const p=u.permissions||{};
   if(p[id]!==undefined&&p[id]!==null) return p[id];
@@ -10842,7 +10890,7 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
   const [allocationNum,setAllocationNum]=useState(P.allocationNum||"");
   const [apptId,setApptId]=useState(P.apptId!=null?String(P.apptId):"");
   const [itemPick,setItemPick]=useState(null); // אינדקס שורה שפתוח בה בורר פריטים
-  const official=!!docSet().official; const [saving,setSaving]=useState(false); const [sendRec,setSendRec]=useState(null); const [einvLocal,setEinvLocal]=useState(""); const [extRef,setExtRef]=useState("");
+  const phoneD=!useWide(); const [moreAct,setMoreAct]=useState(false); const official=!!docSet().official; const [saving,setSaving]=useState(false); const [sendRec,setSendRec]=useState(null); const [einvLocal,setEinvLocal]=useState(""); const [extRef,setExtRef]=useState("");
   const refDoc=P.refDocId!=null?(finance||[]).find(f=>String(f.id)===String(P.refDocId)):null;
   // 🔗 חשבוניות פתוחות (לא שולמו, לא זוכו) של אותו לקוח — כדי לא להוציא חשבונית כפולה, ולקשר קבלה לחשבונית שהיא משלמת
   const [linkId,setLinkId]=useState(""); const [linkOff,setLinkOff]=useState(false);
@@ -11135,11 +11183,14 @@ function DocModal({type:initType="חשבונית מס/קבלה",customers=[],set
       <Txt label="🔒 הערה פנימית (רק לך, לא מופיעה במסמך)" value={privateNote} onChange={setPrivateNote} rows={2}/>
     </div>
     <ProofHint items={[...lines.map((l,i)=>({k:"line"+i,label:"שורה "+(i+1),t:String(l.desc||""),set:v=>setLine(i,"desc",v)})),{k:"notes",label:"הערות",t:notes,set:setNotes},{k:"footer",label:"טקסט תחתון",t:footer,set:setFooter}]}/>
-    <div style={{display:"flex",gap:8,flexWrap:"wrap",position:"sticky",bottom:-20,background:"#fff",padding:"10px 0",borderTop:"1px solid #eef2f7"}}>
-      <Btn onClick={async()=>{const r=await save(); if(r) setSendRec(r);}} disabled={saving} style={{flex:"1 1 100%"}}>{saving?"⏳ מפיק…":official&&T.accounting?"📤 הפק ושלח ללקוח":"📤 שמור ושלח ללקוח"}</Btn>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",position:"sticky",bottom:-20,zIndex:30,background:"#fff",padding:phoneD?"8px 0 calc(8px + env(safe-area-inset-bottom))":"10px 0",borderTop:"1px solid "+(phoneD?"#cbd5e1":"#eef2f7")}}>
+      {phoneD&&<div style={{flexShrink:0,minWidth:78}}><div style={{fontSize:11.5,color:CLR.muted}}>{type==="חשבונית זיכוי"?"לזיכוי":receiptOnly?"התקבל":"סה״כ"}</div><b data-doctotal="1" style={{fontSize:19,color:CLR.primary}}>{money(receiptOnly?paidSum:tot.total)}</b></div>}
+      <Btn onClick={async()=>{const r=await save(); if(r) setSendRec(r);}} disabled={saving} style={{flex:phoneD?1:"1 1 100%"}}>{saving?"⏳ מפיק…":official&&T.accounting?"📤 הפק ושלח ללקוח":"📤 שמור ושלח ללקוח"}</Btn>
+      {phoneD&&<button type="button" aria-label="עוד פעולות" onClick={()=>setMoreAct(x=>!x)} style={{width:46,minHeight:44,border:"1px solid "+CLR.border,background:moreAct?"#f1f5f9":"#fff",borderRadius:10,fontSize:20,fontWeight:800,cursor:"pointer"}}>⋯</button>}
+      {(!phoneD||moreAct)&&<>
       <Btn v="secondary" onClick={async()=>{const r=await save(); if(r){ /* מסמך רשמי — נחתם ונשמר כמקור חתום כבר בהפקה */ if(docNeedsSig(r)&&sigKey()){ try{ await docPdfBlob(r); showToast&&showToast("🔏 הופק ונחתם"); }catch(e){ alert((e.message||e)+"\nהמסמך נשמר במספר "+(r.docSeq||"")+" — אפשר לחתום אותו מ־🧾 חשבוניות ← 🔏 חתום עכשיו."); } } onClose(); }}} disabled={saving} style={{flex:1}}>{official&&T.accounting?"✅ הפק בלי לשלוח":official?"✅ שמור בלי לשלוח":"✅ שמור טיוטה"}</Btn>
       <Btn v="secondary" onClick={()=>{ if(!cx.name.trim()) return alert("בחר לקוח"); printDoc({...build(),preview:official&&T.accounting,official:false}); }}>👁 תצוגה מקדימה</Btn>
-      <Btn v="ghost" onClick={onClose}>ביטול</Btn>
+      <Btn v="ghost" onClick={onClose}>ביטול</Btn></>}
     </div>
     {sendRec&&<SendDocModal doc={sendRec} saved={true} phone={(sendRec.cust&&sendRec.cust.phone)||""} customers={customers} onClose={()=>{ setSendRec(null); onClose(); }}/>}
   </Modal>;
@@ -16026,7 +16077,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "333";
+const APP_BUILD = "334";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -16463,6 +16514,7 @@ function App(){
     {id:"fieldview",label:"📋 המשימות שלי",short:"📋",workerOnly:true},
     {id:"neworder",label:"📝 הזמנת עבודה",short:"📝",hideFor:"מדביר"},
 
+    {id:"calculator",label:"🧮 מחשבון מחיר",short:"🧮",hideFor:"מדביר"},
     {id:"customers",label:"👤 לקוחות",short:"👤"},
     {id:"leads",label:"🌐 לידים מהאתר"+(newLeadsCount?` (${newLeadsCount})`:""),short:"🌐",hideFor:"מדביר"},
     {id:"calendar",label:"📅 יומן עבודה",short:"📅"},
@@ -16530,7 +16582,7 @@ function App(){
         {/* Nav */}
         <nav style={{flex:1,padding:"10px 8px",overflowY:"auto"}}>
           {[
-            {lbl:"ראשי",items:[{id:"fieldview",icon:"📋",name:"המשימות שלי",workerOnly:true},{id:"dashboard",icon:"📊",name:"דשבורד",hide:"מדביר"},{id:"neworder",icon:"📝",name:"הזמנת עבודה"+(hasOrderDraft?" ✏️":""),hide:"מדביר"},{id:"customers",icon:"👤",name:"לקוחות",hide:null},{id:"leads",icon:"🌐",name:"לידים מהאתר"+(newLeadsCount?` (${newLeadsCount})`:""),hide:"מדביר"}]},
+            {lbl:"ראשי",items:[{id:"fieldview",icon:"📋",name:"המשימות שלי",workerOnly:true},{id:"dashboard",icon:"📊",name:"דשבורד",hide:"מדביר"},{id:"neworder",icon:"📝",name:"הזמנת עבודה"+(hasOrderDraft?" ✏️":""),hide:"מדביר"},{id:"calculator",icon:"🧮",name:"מחשבון מחיר",hide:"מדביר"},{id:"customers",icon:"👤",name:"לקוחות",hide:null},{id:"leads",icon:"🌐",name:"לידים מהאתר"+(newLeadsCount?` (${newLeadsCount})`:""),hide:"מדביר"}]},
             {lbl:"עבודה",items:[{id:"calendar",icon:"📅",name:"יומן עבודה",hide:null},{id:"execlog",icon:"📋",name:"יומן ביצוע",hide:null},{id:"logtpl",icon:"📌",name:"תבניות יומן",hide:null},{id:"instrblk",icon:"🧩",name:"חלקי הנחיות",hide:null},{id:"mychems",icon:"🧪",name:"החומרים שלי",hide:null},{id:"maintenance",icon:"🔁",name:"אחזקות",hide:"מדביר"},{id:"projects",icon:"🏗️",name:"פרויקטים",hide:"מדביר"}]},
             {lbl:"כספים",items:[{id:"invoices",icon:"🧾",name:"חשבוניות",hide:"מדביר"},{id:"debts",icon:"💳",name:"חובות"+(debtCount?" ("+debtCount+")":""),hide:"מדביר"},{id:"expenses",icon:"💸",name:"הוצאות",hide:null},{id:"finance",icon:"💰",name:"כספים",hide:null}]},
             {lbl:"תקשורת",items:[{id:"templates",icon:"💬",name:"תבניות הודעה",hide:"מדביר"},{id:"scheduler",icon:"⏰",name:"הודעות מתוזמנות",hide:"מדביר"},{id:"collabs",icon:"🤝",name:"שיתופי פעולה",hide:"מדביר"}]},
@@ -16637,7 +16689,7 @@ function App(){
             {/* Nav items */}
             <nav style={{flex:1,padding:"10px 8px",overflowY:"auto"}}>
               {(()=>{ const groups=[
-                {lbl:"ראשי",items:[{id:"fieldview",icon:"📋",name:"המשימות שלי",workerOnly:true},{id:"dashboard",icon:"📊",name:"דשבורד",hide:"מדביר"},{id:"neworder",icon:"📝",name:"הזמנת עבודה"+(hasOrderDraft?" ✏️":""),hide:"מדביר"},{id:"customers",icon:"👤",name:"לקוחות"},{id:"leads",icon:"🌐",name:"לידים מהאתר"+(newLeadsCount?` (${newLeadsCount})`:""),hide:"מדביר"}]},
+                {lbl:"ראשי",items:[{id:"fieldview",icon:"📋",name:"המשימות שלי",workerOnly:true},{id:"dashboard",icon:"📊",name:"דשבורד",hide:"מדביר"},{id:"neworder",icon:"📝",name:"הזמנת עבודה"+(hasOrderDraft?" ✏️":""),hide:"מדביר"},{id:"calculator",icon:"🧮",name:"מחשבון מחיר",hide:"מדביר"},{id:"customers",icon:"👤",name:"לקוחות"},{id:"leads",icon:"🌐",name:"לידים מהאתר"+(newLeadsCount?` (${newLeadsCount})`:""),hide:"מדביר"}]},
                 {lbl:"עבודה",items:[{id:"calendar",icon:"📅",name:"יומן עבודה"},{id:"execlog",icon:"📋",name:"יומן ביצוע"},{id:"logtpl",icon:"📌",name:"תבניות יומן"},{id:"instrblk",icon:"🧩",name:"חלקי הנחיות"},{id:"mychems",icon:"🧪",name:"החומרים שלי"},{id:"maintenance",icon:"🔁",name:"אחזקות",hide:"מדביר"},{id:"projects",icon:"🏗️",name:"פרויקטים",hide:"מדביר"}]},
                 {lbl:"כספים",items:[{id:"invoices",icon:"🧾",name:"חשבוניות",hide:"מדביר"},{id:"debts",icon:"💳",name:"חובות"+(debtCount?" ("+debtCount+")":""),hide:"מדביר"},{id:"expenses",icon:"💸",name:"הוצאות"},{id:"finance",icon:"💰",name:"כספים"}]},
                 {lbl:"תקשורת",items:[{id:"templates",icon:"💬",name:"תבניות הודעה",hide:"מדביר"},{id:"scheduler",icon:"⏰",name:"הודעות מתוזמנות",hide:"מדביר"},{id:"collabs",icon:"🤝",name:"שיתופי פעולה",hide:"מדביר"}]},
@@ -16688,7 +16740,7 @@ function App(){
         </>}
 
         {/* Content */}
-        <div style={{padding:isMobile?"12px 12px 20px":"24px",width:"100%",overflowX:"hidden",boxSizing:"border-box"}}>
+        <div style={{padding:isMobile?"12px 12px 20px":"24px",width:"100%",overflowX:isMobile?"clip":"hidden",boxSizing:"border-box"}}>
               <PushPrompt/>
               {(tab==="calendar"||tab==="dashboard")&&<ReminderBanner appointments={jobAppointments} customers={customers} scheduledMsgs={activeScheduledMsgs} currentUser={user}/>}
               {tab==="fieldview"&&<GcalBanner/>}
