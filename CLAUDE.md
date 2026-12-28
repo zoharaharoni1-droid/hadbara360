@@ -70,6 +70,7 @@ Deploy: Supabase Management API `POST /v1/projects/<ref>/functions/deploy?slug=<
 - Software registration: private use only, not sold — not needed.
 - American roach warranty: fixed dates he picks himself (now 1/4/27, next year 1/4/28); for Jan–Mar jobs he decides per customer. Do not change the default.
 - Desktop screens stay as they are.
+- Exec log: price / payment / debt are internal only (owner + office, so the office knows why no invoice was issued on site). Never show them in the customer document or WhatsApp text. The log is for the materials used (for a doctor if needed); it is separate from the invoice. Do not suggest a price bar in the exec log.
 
 ## Never
 - Put secrets, keys or customer data in the repo.
