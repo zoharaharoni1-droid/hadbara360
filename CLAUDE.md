@@ -42,6 +42,10 @@ Phone (<900px) = clean, minimal (extra actions behind +, explanations only with 
 | Phone book (contacts import) | `ContactPickBtn` "📇 מאנשי הקשר" opens `PhoneBookModal` (search + tap a number); contacts imported once from a .vcf export (`vcfParse`: line folding, QUOTED-PRINTABLE UTF-8/windows-1255, FN/N/ORG/TEL, dedupe), stored on this device only in localStorage `h360_phonebook` (`pbLoad`); "בחירה ישירה מהטלפון" = old native picker |
 | Customers | `custSuggest`, `custFindByPhone`, `ensureCustomerFor`, `custMergeData`, `custDocName` |
 | Voice input | `MicButton` → edge function `transcribe` |
+| Document balance (v333) | `docBal(f,finance)` = total − credits − linked receipts not cancelled (`refDocId`); `docIsOpen`, `docCredLeft`, `docSettle` (App effect + `saveDoc`: partial receipt keeps the invoice open, cancelled receipt reopens it, `paidManual` = marked paid by hand). Never set `status:"שולם"` from a receipt directly. Rounding under ₪1 counts as closed |
+| Official numbering (v333) | `nextOfficialSeq` → rpc `next_doc_seq_once` with a request id kept in localStorage `h360_seqreq_<type>` until answered (lost answer = same number, no gap); falls back to `next_doc_seq` until `supabase/security_333.sql` is run |
+| Offline saves (v333) | `sw.js` must NOT queue or fake answers for writes; the only queue is `h360_pending_*` (`pendPush`). `rescueOldQueue` moves saves stuck in the old worker queue |
+| Escaping (v333) | every generator of printed HTML starts with `escDeep(...)`; new generators must do the same (or `esc`) |
 
 ## AI assistant (🎙️ עוזר)
 - Client (in `index.html`): `aiAssist` (calls the server), `aiNorm` (normalises + **zero-guessing guards**: `aiSaid`, `aiNumSaid`),
@@ -58,6 +62,12 @@ Phone (<900px) = clean, minimal (extra actions behind +, explanations only with 
 ## Edge functions (`supabase/functions/`)
 `assistant` (AI drafts), `transcribe` (voice → text), `gcal`, `gcal-sync` (Google Calendar).
 Deploy: Supabase Management API `POST /v1/projects/<ref>/functions/deploy?slug=<name>` (multipart: metadata + index.ts).
+
+## Owner decisions (do not ask again)
+- Allocation number: jobs over ₪5,000 are rare; when one comes he gets the number himself (Tax Authority site or accountant). No integration needed.
+- Software registration: private use only, not sold — not needed.
+- American roach warranty: fixed dates he picks himself (now 1/4/27, next year 1/4/28); for Jan–Mar jobs he decides per customer. Do not change the default.
+- Desktop screens stay as they are.
 
 ## Never
 - Put secrets, keys or customer data in the repo.

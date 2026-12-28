@@ -31,11 +31,11 @@ create policy pay_reports_insert_public on public.pay_reports
 
 drop policy if exists pay_reports_staff_read on public.pay_reports;
 create policy pay_reports_staff_read on public.pay_reports
-  for select to authenticated using (true);
+  for select to authenticated using (public.is_crm_user());
 
 drop policy if exists pay_reports_staff_update on public.pay_reports;
 create policy pay_reports_staff_update on public.pay_reports
-  for update to authenticated using (true) with check (true);
+  for update to authenticated using (public.is_crm_user()) with check (public.is_crm_user());
 
 grant insert on public.pay_reports to anon, authenticated;
 grant select, update on public.pay_reports to authenticated;
