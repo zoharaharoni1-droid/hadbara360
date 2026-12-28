@@ -1,7 +1,7 @@
 // הדברה 360 — Service Worker v2
 // תכונות: cache-first, auto-update
 
-const VERSION = 'hadbara360-v335';
+const VERSION = 'hadbara360-v336';
 const ASSETS = [
   '/hadbara360/',
   '/hadbara360/index.html',

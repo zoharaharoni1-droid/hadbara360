@@ -2337,6 +2337,9 @@ async function payRepLoad(notify){
   }catch(e){ PAYREP.ok=false; }
   PAYREP.subs.forEach(f=>{ try{ f(); }catch(_){} });
 }
+// 📶 בדיקה קלה: רק מזהה ומצב. את הדיווחים עצמם מורידים רק כשמשהו השתנה
+let __payAt=0; async function payRepCheck(){ if(!sb||document.hidden||Date.now()-__payAt<10000) return; __payAt=Date.now(); if(!PAYREP.ok) return payRepLoad(true);
+  try{ const {data,error}=await sb.from('pay_reports').select('id,status').order('created_at',{ascending:false}).limit(30); if(error||!data) return; const k=a=>a.slice(0,30).map(r=>r.id+":"+r.status).join(); if(k(data)!==k(PAYREP.rows)) await payRepLoad(true); }catch(e){} }
 async function payRepMark(id,patch){ if(!sb) return; const by=((typeof __h360User!=="undefined"&&__h360User)||{}).name||"";
   const {error}=await sb.from('pay_reports').update({...patch,handled_at:new Date().toISOString(),handled_by:by}).eq('id',id);
   if(error) alert("העדכון נכשל: "+error.message); await payRepLoad(false); }
@@ -14628,8 +14631,8 @@ function pendPush(key,tbl){
   const p=pendOf(key); const ids=Object.keys(p.rows); const dels=Object.keys(p.dels);
   const jobs=[];
   if(ids.length){ const snap=ids.map(id=>p.rows[id]); jobs.push(sb.from(tbl).upsert(snap.map(it=>({id:String(it.row.id),data:it.row,updated_at:new Date().toISOString()})),{onConflict:'id'}).then(({error})=>{
-      if(error){ pendWarn(error); return; } snap.forEach(it=>{ const cur=p.rows[String(it.row.id)]; if(cur&&cur.at===it.at) delete p.rows[String(it.row.id)]; }); pendSave(key); })); }
-  if(dels.length){ jobs.push(sb.from(tbl).delete().in('id',dels).then(({error})=>{ if(error){ pendWarn(error); return; } dels.forEach(id=>delete p.dels[id]); pendSave(key); })); }
+      if(error){ pendWarn(error); return; } srvPut(key,snap.map(it=>it.row)); snap.forEach(it=>{ const cur=p.rows[String(it.row.id)]; if(cur&&cur.at===it.at) delete p.rows[String(it.row.id)]; }); pendSave(key); })); }
+  if(dels.length){ jobs.push(sb.from(tbl).delete().in('id',dels).then(({error})=>{ if(error){ pendWarn(error); return; } srvDrop(key,dels); dels.forEach(id=>delete p.dels[id]); pendSave(key); })); }
   return Promise.all(jobs).catch(e=>pendWarn(e));
 }
 // 🕒 שינויים מקומיים אחרונים (לפי מזהה) — כדי שסנכרון לא ידרוס אותם
@@ -14647,6 +14650,38 @@ async function rescueOldQueue(){ try{ if(!sb||!navigator.onLine) return; const {
     try{ indexedDB.deleteDatabase('h360-offline-queue'); }catch(e){}
     if(n){ console.log("[SB] rescued",n); showToast("🛟 נמצאו "+n+" שמירות שלא הגיעו לשרת — הן נשלחות עכשיו"); } }catch(e){ console.warn("[SB] rescue",e); } }
 setTimeout(rescueOldQueue,6000); window.addEventListener("online",()=>setTimeout(rescueOldQueue,3000));
+// 📶 סנכרון חסכוני: מצב השרת נשמר בזיכרון (שורה + גרסה), ובכל בדיקה מבקשים רק "מה השתנה" ומורידים רק את השורות האלה.
+// כל 15 דקות (ובכפתור הרענון) משווים את כל הרשימה — מזהים + גרסאות בלבד — כדי לתפוס גם מחיקות ושעון לא מכוון במכשיר אחר.
+const SYNC_FAST=14000, SYNC_IDLE=58000, SYNC_FULL=15*60000, SYNC_BACK=10*60000;
+const __srv={};
+function srvOf(key){ return __srv[key]||(__srv[key]={rows:new Map(),ver:new Map(),put:{},max:0,ready:false,last:0,man:0,busy:false,again:false,pend:false,shown:false}); }
+function strHash(t){ let h=2166136261; for(let i=0;i<t.length;i++){ h^=t.charCodeAt(i); h=Math.imul(h,16777619); } return t.length+"."+(h>>>0); }
+function srvSeed(key){ const S=srvOf(key); if(S.ready) return; try{ const raw=localStorage.getItem('h360_'+key); const m=JSON.parse(localStorage.getItem('h360_ver_'+key)||'null'); if(!raw||!m||!m.v||m.h!==strHash(raw)) return;
+    const a=JSON.parse(raw); if(!Array.isArray(a)||!a.length) return; a.forEach(r=>{ if(!r||r.id==null) return; const id=String(r.id); S.rows.set(id,r); if(m.v[id]) srvVer(S,id,m.v[id]); }); S.ready=true; S.man=0; }catch(e){} }
+function srvVer(S,id,v){ S.ver.set(id,v); const t=Date.parse(v)||0; if(t>S.max){ S.max=t; S.maxV=v; } }
+// שמירה במכשיר: קודם הנתונים ואז הגרסאות. טביעת האצבע מבטיחה שאם משהו אחר שינה את הנתונים — מורידים הכול מחדש ולא מסתמכים על גרסה ישנה
+function srvStore(key,out){ const S=srvOf(key); try{ const raw=JSON.stringify(out); localStorage.setItem('h360_'+key,raw); const v={}; out.forEach(r=>{ const id=String(r.id); if(S.rows.get(id)===r&&S.ver.has(id)) v[id]=S.ver.get(id); }); localStorage.setItem('h360_ver_'+key,JSON.stringify({h:strHash(raw),v})); }catch(e){} }
+// שורה שהמכשיר הזה שמר בהצלחה: ידועה מיד, אבל בלי גרסה — כדי שתיבדק שוב מול השרת
+function srvPut(key,rows){ const S=srvOf(key); if(!S.ready) return; rows.forEach(r=>{ const id=String(r.id); S.rows.set(id,r); S.ver.delete(id); S.put[id]=Date.now(); }); }
+function srvDrop(key,ids){ const S=srvOf(key); ids.forEach(id=>{ S.rows.delete(String(id)); S.ver.delete(String(id)); delete S.put[String(id)]; }); }
+async function srvAuthed(){ try{ const {data:{session}}=await sb.auth.getSession(); return !!session&&(!session.expires_at||session.expires_at*1000>Date.now()); }catch(e){ return false; } }
+// מחזיר true אם משהו השתנה, false אם לא, null אם הבדיקה נכשלה
+async function srvPull(key,tbl,force){ const S=srvOf(key); const t0=Date.now();
+  if(!S.ready){ const {data,error}=await sbFetchAll(tbl,'*'); if(error||!data) return null; S.rows=new Map(); S.ver=new Map(); S.max=0; data.forEach(r=>{ if(!r.data) return; S.rows.set(String(r.id),r.data); srvVer(S,String(r.id),r.updated_at); }); S.ready=S.rows.size>0; S.last=t0; S.man=t0; return true; }
+  const full=force||t0-S.man>SYNC_FULL; let list;
+  if(full){ const {data,error}=await sbFetchAll(tbl,'id,updated_at'); if(error||!data) return null; if(!data.length&&!(await srvAuthed())) return null; list=data; }
+  else { const w=Math.min(S.last||t0,t0)-SYNC_BACK; const q=sb.from(tbl).select('id,updated_at'); /* שינוי אחרון ישן → רק מה שחדש ממנו; שינוי טרי → 10 דקות אחורה, למקרה ששעון של מכשיר אחר לא מדויק */ const {data,error}=await (S.max<w?q.gt('updated_at',S.maxV):q.gte('updated_at',new Date(w).toISOString())).order('updated_at',{ascending:false}).limit(1000); if(error||!data) return null; if(data.length>=1000) S.man=0; list=data; }
+  const need=list.filter(r=>S.ver.get(String(r.id))!==r.updated_at).map(r=>String(r.id)); let gone=[];
+  if(full){ const have=new Set(list.map(r=>String(r.id))); gone=[...S.rows.keys()].filter(id=>!have.has(id)); }
+  const ask=[...need,...gone]; let ch=false;
+  for(let i=0;i<ask.length;i+=100){ const part=ask.slice(i,i+100); const t1=Date.now(); const {data,error}=await sb.from(tbl).select('*').in('id',part); if(error||!data) return null; const got=new Set();
+    data.forEach(r=>{ const id=String(r.id); got.add(id); if(!r.data||(S.put[id]||0)>=t1) return; S.rows.set(id,r.data); srvVer(S,id,r.updated_at); ch=true; });
+    part.forEach(id=>{ if(!got.has(id)&&S.rows.has(id)&&(S.put[id]||0)<t0){ S.rows.delete(id); S.ver.delete(id); ch=true; } }); }
+  S.last=t0; if(full) S.man=t0; return ch; }
+function srvList(key){ const S=srvOf(key); const k=id=>S.ver.get(id)||"~"; return [...S.rows.keys()].sort((a,b)=>{ const x=k(a),y=k(b); return x<y?-1:x>y?1:a<b?-1:a>b?1:0; }).map(id=>S.rows.get(id)); }
+// ⏱️ נגיעה אחרונה במסך: בזמן עבודה בודקים כל 15 שניות, מסך פתוח בלי נגיעה — פעם בדקה, מסך סגור — לא בודקים
+let __touchAt=Date.now(); ["pointerdown","keydown","wheel","touchstart"].forEach(ev=>window.addEventListener(ev,()=>{ const idle=Date.now()-__touchAt>60000; __touchAt=Date.now(); if(idle) window.dispatchEvent(new Event('h360-wake')); },{passive:true,capture:true}));
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ __touchAt=Date.now(); window.dispatchEvent(new Event('h360-wake')); } }); window.addEventListener("online",()=>window.dispatchEvent(new Event('h360-wake')));
 const SOFT_TABLES=new Set(["appointments","exec_logs","finance","customers","maintenance","projects"]);
 function useLS(key, init){
   const tbl = SB_TABLES[key];
@@ -14664,45 +14699,37 @@ function useLS(key, init){
     } catch(e){ return initVal; }
   });
 
-  // Load from Supabase on mount + poll every 10s
+  // Load from Supabase on mount, then only what changed
   React.useEffect(()=>{
     if(!sb || !tbl) return;
 
-    // סנכרון מ-Supabase: מיזוג לפי updated_at
-    // Supabase הוא source of truth — כל שורה שב-Supabase מנצחת
-    const syncFromSupabase = async () => {
-      const P=pendOf(key);
-      if(Object.keys(P.rows).length||Object.keys(P.dels).length) await pendPush(key,tbl);
-      const fetchStart=Date.now();
-      sbFetchAll(tbl,'*')
-        .then(({data, error})=>{
-          if(error || !data) return; // טבלה ריקה = אין נתונים (לא מציגים דוגמאות)
-          let sbRows = data.map(r => r.data).filter(Boolean);
-          // שינויים שעוד לא הגיעו לשרת — גוברים על מה שבשרת, ולא נעלמים
-          const pr=Object.values(P.rows).map(x=>x.row); const dl=new Set(Object.keys(P.dels));
-          if(pr.length||dl.size){ const m=new Map(sbRows.map(r=>[String(r.id),r])); pr.forEach(r=>m.set(String(r.id),r)); dl.forEach(id=>m.delete(id)); sbRows=[...m.values()]; }
-          window.__h360Unsynced=Object.keys(P.rows).length>0||dl.size>0;
-          // 🛡️ שינוי שנעשה במכשיר בזמן שהבקשה הייתה בדרך (או ב-30 השניות האחרונות) — לא נדרס ולא נעלם.
-          // בלי זה, עבודה שנשמרה ממש עכשיו יכלה "להיעלם" מהיומן עד הסנכרון הבא, ועריכה שנעשתה בזמן הזה הלכה לאיבוד.
-          const RW=recentOf(key);
-          setVal(cur=>{
-            let out=sbRows;
-            const keepIds=Object.keys(RW).filter(id=>RW[id]>=fetchStart-30000);
-            if(keepIds.length&&Array.isArray(cur)){
-              const m=new Map(sbRows.map(r=>[String(r.id),r]));
-              keepIds.forEach(id=>{ const loc=cur.find(r=>String(r.id)===id); if(loc) m.set(id,loc); });
-              out=[...m.values()];
-            }
-            try { localStorage.setItem('h360_' + key, JSON.stringify(out)); } catch(e){}
-            return out;
-          });
-        });
-    };
-
-    syncFromSupabase();
-    const poll = setInterval(syncFromSupabase, 10000);
-    window.addEventListener('h360-refresh', syncFromSupabase);
-    return () => { clearInterval(poll); window.removeEventListener('h360-refresh', syncFromSupabase); };
+    // סנכרון מ-Supabase: השרת הוא מקור האמת. מורידים רק שורות שהשתנו (ראו srvPull)
+    const S=srvOf(key); srvSeed(key);
+    const hasPend=()=>{ const P=pendOf(key); return Object.keys(P.rows).length>0||Object.keys(P.dels).length>0; };
+    const apply=fetchStart=>{ const P=pendOf(key); let sbRows=srvList(key);
+      // שינויים שעוד לא הגיעו לשרת — גוברים על מה שבשרת, ולא נעלמים
+      const pr=Object.values(P.rows).map(x=>x.row); const dl=new Set(Object.keys(P.dels));
+      if(pr.length||dl.size){ const m=new Map(sbRows.map(r=>[String(r.id),r])); pr.forEach(r=>m.set(String(r.id),r)); dl.forEach(id=>m.delete(id)); sbRows=[...m.values()]; }
+      // 🛡️ שינוי שנעשה במכשיר בזמן שהבקשה הייתה בדרך (או ב-30 השניות האחרונות) — לא נדרס ולא נעלם.
+      const RW=recentOf(key);
+      setVal(cur=>{ let out=sbRows; const keepIds=Object.keys(RW).filter(id=>RW[id]>=fetchStart-30000);
+        if(keepIds.length&&Array.isArray(cur)){ const m=new Map(sbRows.map(r=>[String(r.id),r])); keepIds.forEach(id=>{ const loc=cur.find(r=>String(r.id)===id); if(loc) m.set(id,loc); }); out=[...m.values()]; }
+        srvStore(key,out); return out; }); };
+    const sync=async force=>{ if(S.busy){ if(force) S.again=true; return; } S.busy=true;
+      try{ if(hasPend()) await pendPush(key,tbl); window.__h360Unsynced=Object.keys(SB_TABLES).some(k=>{ const q=pendOf(k); return Object.keys(q.rows).length>0||Object.keys(q.dels).length>0; });
+        if(document.hidden&&!force) return; // מסך סגור: רק שולחים מה שמחכה, לא מורידים
+        const t0=Date.now(); const ch=await srvPull(key,tbl,force); if(ch===null){ S.last=t0-SYNC_FAST+9000; return; }
+        const pn=hasPend(); if(ch||pn||S.pend||!S.shown) apply(t0); S.pend=pn; S.shown=true;
+      }catch(e){ console.warn("[SB] sync",tbl,e); }
+      finally{ S.busy=false; if(S.again){ S.again=false; sync(true); } } };
+    const slow=key==="workers"||key==="projects";
+    const tick=()=>{ if(hasPend()&&Date.now()-(S.tryAt||0)>=10000){ S.tryAt=Date.now(); return sync(false); } if(document.hidden) return; const gap=!S.ready?10000:(slow||Date.now()-__touchAt>180000)?SYNC_IDLE:SYNC_FAST; if(Date.now()-S.last>=gap) sync(false); };
+    const wake=()=>{ if(Date.now()-S.last>3000||hasPend()) sync(false); };
+    const refresh=()=>sync(true);
+    S.shown=false; sync(false).then(()=>{ if(!S.last) tick(); });
+    const poll = setInterval(tick, 5000);
+    window.addEventListener('h360-refresh', refresh); window.addEventListener('h360-wake', wake);
+    return () => { clearInterval(poll); window.removeEventListener('h360-refresh', refresh); window.removeEventListener('h360-wake', wake); };
   }, [tbl]);
 
   const set = React.useCallback(v => {
@@ -14738,6 +14765,7 @@ function useLS(key, init){
           sb.from(tbl).upsert(upsertData, {onConflict:'id'})
             .then(({error})=>{
               if(error){ pendWarn(error); return; }
+              srvPut(key,changed);
               changed.forEach(item=>{ const cur=P.rows[String(item.id)]; if(cur&&cur.at===at) delete P.rows[String(item.id)]; }); pendSave(key);
             }, e=>pendWarn(e));
         }
@@ -14756,13 +14784,13 @@ function useLS(key, init){
           const rows=softIds.map(id=>prevRows.find(r=>String(r.id)===id)).filter(Boolean).map(r=>({...r,deleted:true,deletedAt:now,hardDeletedAt:now}));
           rows.slice(0,5).forEach(it=>logActivity("מחיקה "+(LOG_LABELS[tbl]||tbl),itemLabel(it)));
           const P3=pendOf(key); const at3=Date.now()+Math.random(); rows.forEach(r=>{ P3.rows[String(r.id)]={row:r,at:at3}; }); pendSave(key);
-          sb.from(tbl).upsert(rows.map(r=>({id:String(r.id),data:r,updated_at:now})),{onConflict:'id'}).then(({error})=>{ if(error){ pendWarn(error); return; } rows.forEach(r=>{ const c=P3.rows[String(r.id)]; if(c&&c.at===at3) delete P3.rows[String(r.id)]; }); pendSave(key); }, e=>pendWarn(e));
+          sb.from(tbl).upsert(rows.map(r=>({id:String(r.id),data:r,updated_at:now})),{onConflict:'id'}).then(({error})=>{ if(error){ pendWarn(error); return; } srvPut(key,rows); rows.forEach(r=>{ const c=P3.rows[String(r.id)]; if(c&&c.at===at3) delete P3.rows[String(r.id)]; }); pendSave(key); }, e=>pendWarn(e));
         }
         if(deletedIds.length > 0){
           console.log('[SB] deleting', tbl, deletedIds);
           deletedIds.slice(0,5).forEach(id=>{ const it=prevRows.find(r=>String(r.id)===id); logActivity("מחיקה "+(LOG_LABELS[tbl]||tbl), itemLabel(it)); });
           const P2=pendOf(key); deletedIds.forEach(id=>{ P2.dels[id]=Date.now(); delete P2.rows[id]; }); pendSave(key);
-          sb.from(tbl).delete().in('id', deletedIds).then(({error})=>{ if(error){ pendWarn(error); return; } deletedIds.forEach(id=>delete P2.dels[id]); pendSave(key); }, e=>pendWarn(e));
+          sb.from(tbl).delete().in('id', deletedIds).then(({error})=>{ if(error){ pendWarn(error); return; } srvDrop(key,deletedIds); deletedIds.forEach(id=>delete P2.dels[id]); pendSave(key); }, e=>pendWarn(e));
         }
       }
       return next;
@@ -15131,7 +15159,12 @@ function useLeads(enabled){
     sb.from('leads').select('*').order('created_at',{ascending:false}).limit(500)
       .then(({data,error})=>{ if(!error&&data) setLeads(data); });
   },[enabled]);
-  React.useEffect(()=>{ load(); const t=setInterval(load,30000); return ()=>clearInterval(t); },[load]);
+  // 📶 בדיקה קלה: רק מזהים וזמנים של האחרונים. מורידים את הרשימה רק כשמשהו השתנה (או פעם בחצי שעה)
+  const sig=React.useRef({v:null,full:0,at:0});
+  const check=React.useCallback(async()=>{ if(!sb||!enabled||document.hidden) return; const g=sig.current; if(Date.now()-g.at<10000) return; g.at=Date.now();
+    try{ const [a,b]=await Promise.all([sb.from('leads').select('id,status,updated_at').order('created_at',{ascending:false}).limit(15),sb.from('leads').select('id,status,updated_at').order('updated_at',{ascending:false,nullsFirst:false}).limit(8)]); if(a.error||b.error) return;
+      const v=JSON.stringify([a.data,b.data]); if(v!==g.v||Date.now()-g.full>30*60000){ g.v=v; g.full=Date.now(); load(); } }catch(e){} },[enabled,load]);
+  React.useEffect(()=>{ check(); const t=setInterval(check,30000); window.addEventListener('h360-wake',check); return ()=>{ clearInterval(t); window.removeEventListener('h360-wake',check); }; },[check]);
   return [leads,load];
 }
 
@@ -16080,7 +16113,7 @@ function GcalSettings({workers,appointments,setAppointments,currentUser}){
   </div>;
 }
 
-const APP_BUILD = "335";
+const APP_BUILD = "336";
 // עדכון כפוי: מנקה את העותק השמור במכשיר ומוריד את הגרסה האחרונה (לא נוגע בנתונים)
 async function forceAppUpdate(){
   try{ showToast("⏳ מוריד גרסה אחרונה…"); }catch(e){}
@@ -16301,7 +16334,7 @@ function App(){
       return {...m,stations:stApply(m.stations,todo).map(x=>hasMap&&pend.has(String(x.num))?{...x,mapPending:true}:x),stationHistory:[...(m.stationHistory||[]),...hist],fileChangedAt:new Date().toISOString(),fileChangedNote:todo.map(c=>stChangeText(c,m)).join("\n")}; })); };
     window.addEventListener("h360stchg",h); return ()=>window.removeEventListener("h360stchg",h); },[]);
   // 💳 דיווחי תשלום מלקוחות — בדיקה כל 45 שניות (לא למדבירים)
-  React.useEffect(()=>{ if(!authUser||authUser.role==="מדביר") return; payRepLoad(false); const t=setInterval(()=>payRepLoad(true),45000); return ()=>clearInterval(t); },[authUser&&authUser.id]);
+  React.useEffect(()=>{ if(!authUser||authUser.role==="מדביר") return; payRepLoad(false); const f=()=>payRepCheck(); const t=setInterval(f,45000); window.addEventListener('h360-wake',f); return ()=>{ clearInterval(t); window.removeEventListener('h360-wake',f); }; },[authUser&&authUser.id]);
   // 💾 גיבוי יומי אוטומטי (מנהל) + 📅 סנכרון מגוגל יומן כל 5 דקות
   const gcalRef=React.useRef({}); gcalRef.current={appointments,setAppointments,workers:activeWorkers};
   React.useEffect(()=>{
@@ -16317,10 +16350,10 @@ function App(){
     const migrate=async()=>{ const old=lsGet("h360_gcal",[]); if(!old.length) return; try{ const st=await gsync("status"); const have=new Set((st.list||[]).map(c=>c.id));
       for(const c of old){ if(!c.url||have.has(c.id)) continue; const w=(gcalRef.current.workers||[]).find(x=>String(x.id)===String(c.workerId)); await gsync("connect",{id:c.id,url:c.url,workerId:c.workerId,workerName:w?w.name:"",kind:c.kind,from:c.from}); }
       lsSet("h360_gcal",[]); }catch(e){ console.warn("[gcal migrate]",e); } };
-    const run=()=>{ if(document.visibilityState==="hidden") return; gsync("sync").then(r=>{ const a=(r.calendars||[]).reduce((t,x)=>t+(x.added||0),0); if(a) showToast("📅 נוספו "+a+" רישומים מגוגל יומן"); }).catch(()=>{}); };
-    const t0=setTimeout(()=>{ migrate().then(run); },4000); const iv=setInterval(run,3*60*1000);
+    const run=force=>{ if(document.visibilityState==="hidden") return; const last=+lsGet("h360_gsync_at",0)||0; if(force!==true&&Date.now()-last<15*60000&&last<=Date.now()) return; lsSet("h360_gsync_at",Date.now()); gsync("sync").then(r=>{ const a=(r.calendars||[]).reduce((t,x)=>t+(x.added||0),0); if(a) showToast("📅 נוספו "+a+" רישומים מגוגל יומן"); }).catch(()=>{}); };
+    const t0=setTimeout(()=>{ migrate().then(()=>run()); },4000); const iv=setInterval(()=>run(),3*60*1000);
     const vis=()=>{ if(document.visibilityState==="visible") run(); }; document.addEventListener("visibilitychange",vis);
-    const onRef=()=>setTimeout(run,800); window.addEventListener('h360-refresh',onRef);
+    const onRef=()=>setTimeout(()=>run(true),800); window.addEventListener('h360-refresh',onRef);
     return ()=>{ clearTimeout(t0); clearInterval(iv); document.removeEventListener("visibilitychange",vis); window.removeEventListener('h360-refresh',onRef); };
   },[authUser&&authUser.id]);
   React.useEffect(()=>{
